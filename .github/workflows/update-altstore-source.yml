@@ -1,0 +1,98 @@
+name: Update AltStore Source
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "指定已发布的正式版 Tag（留空则使用 latest 正式版）"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-altstore-source
+  cancel-in-progress: false
+
+jobs:
+  update-source:
+    if: github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch release metadata and IPA
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          work_dir=$(mktemp -d)
+          echo "work_dir=$work_dir" >> "$GITHUB_OUTPUT"
+
+          target_tag="${INPUT_TAG:-$EVENT_TAG}"
+          if [ -n "$target_tag" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${target_tag}" > "$work_dir/release.json"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > "$work_dir/release.json"
+          fi
+
+          resolved_tag=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$work_dir/release.json")
+          echo "tag=$resolved_tag" >> "$GITHUB_OUTPUT"
+
+          gh release download "$resolved_tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.ipa' \
+            --dir "$work_dir"
+
+          mapfile -t ipas < <(find "$work_dir" -maxdepth 1 -type f -name '*.ipa')
+          if [ "${#ipas[@]}" -ne 1 ]; then
+            echo "Expected exactly one .ipa asset in release $resolved_tag, found ${#ipas[@]}" >&2
+            exit 1
+          fi
+          echo "ipa=${ipas[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate and validate AltStore source
+        env:
+          IPA_PATH: ${{ steps.fetch.outputs.ipa }}
+          RELEASE_JSON: ${{ steps.fetch.outputs.work_dir }}/release.json
+        run: |
+          set -euo pipefail
+          python3 scripts/update-altstore-source.py \
+            --ipa "$IPA_PATH" \
+            --release "$RELEASE_JSON" \
+            --repository "$GITHUB_REPOSITORY" \
+            --branch main \
+            --bundle-id vip.huancaixi.legado
+          python3 -m json.tool docs/altstore.json >/dev/null
+          python3 -m unittest discover -s scripts/tests -v
+
+      - name: Commit and push updated source
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- docs/altstore.json; then
+            echo "docs/altstore.json is already up to date."
+            exit 0
+          fi
+
+          version=$(python3 -c 'import json; print(json.load(open("docs/altstore.json"))["apps"][0]["version"])')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/altstore.json
+          git commit -m "chore(release): 更新 ${version} 的 AltStore 和 SideStore 应用源"
+          git push origin main

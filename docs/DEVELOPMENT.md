@@ -111,25 +111,34 @@ python3 scripts/export-open-source.py /tmp/legado-ios-open-source
 `docs/altstore.json` 是 AltStore Classic、SideStore 和 LiveContainer 共用的应用源，固定地址为：
 
 ```text
-https://raw.githubusercontent.com/Aminark/legado-ios/main/docs/altstore.json
+https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json
 ```
 
-源仅列出最新正式版，同时提供 `versions` 和旧客户端使用的顶层版本字段。版本号、构建号、最低 iOS 版本和隐私权限从实际 IPA 的 `Info.plist` 读取，下载地址、发布日期和更新说明来自 GitHub Release。目前由维护者在发布正式版后手动运行生成脚本并提交源文件。
+`docs/index.html` 是面向 iOS Safari 的一键添加跳转页；在仓库 `Settings → Pages` 中将发布源设为 `main` 分支的 `/docs` 目录后，可通过 `https://hcx1002.github.io/legado-ios/` 访问（支持 `?open=altstore` 与 `?open=sidestore` 自动唤起客户端）。
 
-1. 新版发布时，先在 Release 草稿中上传唯一的未签名 `.ipa`，再发布正式版。
-2. 下载 GitHub 标记的 latest 正式版元数据及 IPA，运行下方生成与测试命令，检查 `docs/altstore.json` 差异后提交到 `main`。
-3. 源文件发布后，客户端刷新源即可获取该版本的下载与更新入口。只提交源码或上传未发布的草稿不会更新应用源。
+源仅列出最新正式版，同时提供 `versions` 和旧客户端使用的顶层版本字段。版本号、构建号、最低 iOS 版本和隐私权限从实际 IPA 的 `Info.plist` 读取，下载地址、发布日期和更新说明来自 GitHub Release。
 
-本地生成（需要 Python 3.9+；获取 Release 元数据时使用已登录的 GitHub CLI）：
+### 自动更新（推荐）
+
+仓库配置了 `.github/workflows/update-altstore-source.yml`：
+
+1. 新版发布时，先在 Release 草稿中上传唯一的未签名 `.ipa`，再点击发布正式版（非 Draft / Prerelease，Tag 需为 `v<版本号>`）。
+2. Release 发布后，GitHub Actions 会自动下载该 `.ipa`，运行 `scripts/update-altstore-source.py` 与单元测试，并将更新后的 `docs/altstore.json` 推送到 `main`。
+3. 如需手动重跑，可在 GitHub Actions 页面触发 `Update AltStore Source` 工作流（可指定 `release_tag`，留空则取 `latest`）。
+
+### 本地生成
+
+如需在本地更新（需要 Python 3.9+ 及已登录的 GitHub CLI）：
 
 ```sh
 source_update_dir=$(mktemp -d)
-gh api repos/Aminark/legado-ios/releases/latest > "$source_update_dir/release.json"
+gh api repos/hcx1002/legado-ios/releases/latest > "$source_update_dir/release.json"
 source_release_tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$source_update_dir/release.json")
-gh release download "$source_release_tag" --repo Aminark/legado-ios \
+gh release download "$source_release_tag" --repo hcx1002/legado-ios \
   --pattern '*.ipa' --dir "$source_update_dir"
+ipa_path=$(find "$source_update_dir" -maxdepth 1 -name '*.ipa' | head -n 1)
 python3 scripts/update-altstore-source.py \
-  --ipa "$source_update_dir/legado-ios-v0.1.15-build21-unsigned.ipa" \
+  --ipa "$ipa_path" \
   --release "$source_update_dir/release.json"
 python3 -m unittest discover -s scripts/tests -v
 ```

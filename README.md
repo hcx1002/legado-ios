@@ -24,7 +24,15 @@
 
 支持 **iOS / iPadOS 15.0 及以上**。
 
-- **IPA 下载**：前往 [GitHub Releases](https://github.com/hcx1002/legado-ios/releases) 下载 `.ipa` 文件，使用自己的签名工具或自签证书安装。
+[![添加到 AltStore Classic](https://img.shields.io/badge/AltStore%20Classic-%E4%B8%80%E9%94%AE%E6%B7%BB%E5%8A%A0%E6%BA%90-315C50?style=for-the-badge)](https://hcx1002.github.io/legado-ios/?open=altstore)
+[![添加到 SideStore](https://img.shields.io/badge/SideStore-%E4%B8%80%E9%94%AE%E6%B7%BB%E5%8A%A0%E6%BA%90-315C50?style=for-the-badge)](https://hcx1002.github.io/legado-ios/?open=sidestore)
+[![打开应用源页面](https://img.shields.io/badge/%E5%BA%94%E7%94%A8%E6%BA%90%E9%A1%B5%E9%9D%A2-GitHub%20Pages-4A7C6F?style=for-the-badge)](https://hcx1002.github.io/legado-ios/)
+
+- **AltStore Classic / SideStore / LiveContainer 应用源**：在 iOS 设备上点击上方按钮一键添加，或在客户端「Sources → +」中手动添加源地址，后续发版可直接获取更新：
+  ```text
+  https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json
+  ```
+- **IPA 下载**：前往 [GitHub Releases](https://github.com/hcx1002/legado-ios/releases) 下载未签名 `.ipa` 文件，使用自己的签名工具或自签证书安装。
 - **巨魔安装**：已支持 [TrollStore](https://github.com/opa334/TrollStore) 的设备可直接安装 IPA。
 - **源码构建**：使用 macOS 和 Xcode 打开 `Legado.xcodeproj` 编译运行，详见 [开发指南](docs/DEVELOPMENT.md)。
 
@@ -32,7 +40,7 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| 阅读书源 | 支持 JSON、文件、URL、`legado://` 链接和二维码导入，支持书源分组、编辑、调试与自定义书源登录 |
+| 阅读书源 | 支持 JSON、文件、URL、`legado://` 链接和二维码导入，支持书源分组、编辑、调试与自定义书源登录；专项优化了大灰狼书源的搜索、正文排版与段评交互兼容 |
 | 快速搜书 | 多书源并发搜索、结果缓存与同书多源合并 |
 | 书架管理 | 列表/网格视图、自定义分组、章节更新、换源与本地阅读进度持久化 |
 | 阅读体验 | 字号、行距、边距、字体导入、日夜主题联动、仿真/平移/滚动翻页、音量键翻页、目录与书签 |

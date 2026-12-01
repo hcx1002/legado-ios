@@ -18,9 +18,9 @@ class AltStoreSourceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.ipa = Path(temporary.name) / "reader-unsigned.ipa"
         self.info = {
-            "CFBundleIdentifier": "com.epiboly.legado",
-            "CFBundleName": "Reader",
-            "CFBundleDisplayName": "小浣熊阅读",
+            "CFBundleIdentifier": "vip.huancaixi.legado",
+            "CFBundleName": "幻彩希阅读",
+            "CFBundleDisplayName": "幻彩希阅读",
             "CFBundleShortVersionString": "1.2.3",
             "CFBundleVersion": "42",
             "MinimumOSVersion": "15.0",
@@ -47,15 +47,17 @@ class AltStoreSourceTests(unittest.TestCase):
             "state": "uploaded",
             "size": self.ipa.stat().st_size,
             "digest": "sha256:" + hashlib.sha256(self.ipa.read_bytes()).hexdigest(),
-            "browser_download_url": "https://github.com/Aminark/legado-ios/releases/download/v1.2.3/reader-unsigned.ipa",
+            "browser_download_url": "https://github.com/hcx1002/legado-ios/releases/download/v1.2.3/reader-unsigned.ipa",
         }]
 
     def generate(self):
-        return altstore_source.make_source(self.ipa, self.release, "Aminark/legado-ios", "main")
+        return altstore_source.make_source(
+            self.ipa, self.release, "hcx1002/legado-ios", "main", "vip.huancaixi.legado"
+        )
 
     def test_metadata_permissions_and_legacy_fields_match_ipa(self):
         source = self.generate()
-        self.assertEqual(source["sourceURL"], "https://raw.githubusercontent.com/Aminark/legado-ios/main/docs/altstore.json")
+        self.assertEqual(source["sourceURL"], "https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json")
         app = source["apps"][0]
         version = app["versions"][0]
         self.assertEqual(app["bundleIdentifier"], self.info["CFBundleIdentifier"])
@@ -115,7 +117,7 @@ class AltStoreSourceTests(unittest.TestCase):
         self.write_ipa()
         with self.assertRaisesRegex(ValueError, "bundle identifier"):
             self.generate()
-        self.info["CFBundleIdentifier"] = "com.epiboly.legado"
+        self.info["CFBundleIdentifier"] = "vip.huancaixi.legado"
         self.info["CFBundleShortVersionString"] = "1.2.4"
         self.write_ipa()
         with self.assertRaisesRegex(ValueError, "Release tag"):

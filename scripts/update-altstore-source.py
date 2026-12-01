@@ -6,13 +6,32 @@ import hashlib
 import json
 import plistlib
 import re
+import struct
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
 
-def make_source(ipa: Path, release: dict, repository: str, branch: str, expected_bundle_id: str) -> dict:
+def png_dimensions(path: Path, default: tuple[int, int] = (1206, 2622)) -> tuple[int, int]:
+    try:
+        header = path.read_bytes()[:24]
+    except OSError:
+        return default
+    if len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", header[16:24])
+        if width > 0 and height > 0:
+            return width, height
+    return default
+
+
+def make_source(
+    ipa: Path,
+    release: dict,
+    repository: str,
+    branch: str,
+    expected_bundle_id: str = "vip.huancaixi.legado",
+) -> dict:
     if release.get("draft") or release.get("prerelease"):
         raise ValueError("Only published stable releases belong in this source")
     date = release["published_at"]
@@ -61,6 +80,15 @@ def make_source(ipa: Path, release: dict, repository: str, branch: str, expected
         "size": asset["size"],
         "minOSVersion": info["MinimumOSVersion"],
     }
+    repo_root = Path(__file__).resolve().parents[1]
+    screenshots = []
+    for name in ("bookshelf", "search", "reader"):
+        width, height = png_dimensions(repo_root / "docs" / "images" / f"{name}.png")
+        screenshots.append({
+            "imageURL": f"{raw_url}/docs/images/{name}.png",
+            "width": width,
+            "height": height,
+        })
     return {
         "name": app_name,
         "identifier": f"{info['CFBundleIdentifier']}.source",
@@ -79,10 +107,7 @@ def make_source(ipa: Path, release: dict, repository: str, branch: str, expected
             "iconURL": icon_url,
             "tintColor": "#315C50",
             "category": "utilities",
-            "screenshots": [
-                {"imageURL": f"{raw_url}/docs/images/{name}.png", "width": 1206, "height": 2622}
-                for name in ("bookshelf", "search", "reader")
-            ],
+            "screenshots": screenshots,
             "versions": [version],
             "version": version["version"],
             "versionDate": date,
