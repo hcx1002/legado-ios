@@ -27,15 +27,27 @@ struct BookDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 18) {
                 hero
-                Divider()
                 if let intro = MetadataTextSanitizer().clean(model.book.intro), !intro.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("简介").font(.headline)
-                        Text(intro).font(.subheadline).foregroundStyle(.secondary).lineSpacing(5)
+                    ReadingSoftCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Capsule()
+                                    .fill(ReadingTheme.prismVerticalGradient)
+                                    .frame(width: 3.5, height: 15)
+                                Text("简介")
+                                    .font(.headline)
+                                    .foregroundStyle(ReadingTheme.ink)
+                            }
+                            Text(intro)
+                                .font(.subheadline)
+                                .foregroundStyle(ReadingTheme.secondaryInk)
+                                .lineSpacing(5)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(18)
                     }
-                    Divider()
                 }
                 chapterCard
                 if model.isCaching || model.cacheCompleted > 0 { cacheProgressCard }
@@ -43,7 +55,12 @@ struct BookDetailView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
         }
-        .background(ReadingTheme.canvas)
+        .background {
+            ReadingTheme.canvas.ignoresSafeArea()
+                .overlay(alignment: .top) {
+                    ReadingAmbientHeaderBackdrop(height: 200)
+                }
+        }
         .navigationTitle("书籍详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -168,8 +185,7 @@ struct BookDetailView: View {
                     Text("\(model.cacheCompleted)/\(model.cacheTotal)")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                ProgressView(value: Double(model.cacheCompleted), total: Double(max(model.cacheTotal, 1)))
-                    .tint(ReadingTheme.accent)
+                ReadingProgressLine(value: Double(model.cacheCompleted) / Double(max(model.cacheTotal, 1)))
                 if model.isCaching {
                     Button("停止缓存", role: .destructive) { model.cancelCaching() }
                         .font(.subheadline)
@@ -179,41 +195,57 @@ struct BookDetailView: View {
     }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top, spacing: 18) {
-                BookCoverArtwork(
-                    title: model.book.name,
-                    author: model.book.author,
-                    remoteURL: model.book.coverUrl,
-                    width: 88,
-                    height: 126
-                )
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(model.book.name).font(.title2.weight(.semibold)).lineLimit(3)
-                    Text(model.book.author.isEmpty ? "未知作者" : model.book.author)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if let kind = model.book.kind, !kind.isEmpty {
-                        Text(kind).font(.caption).foregroundStyle(.secondary)
+        ReadingSoftCard(prismRim: true, layered: true) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top, spacing: 18) {
+                    BookCoverArtwork(
+                        title: model.book.name,
+                        author: model.book.author,
+                        remoteURL: model.book.coverUrl,
+                        width: 90,
+                        height: 128
+                    )
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.book.name)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(ReadingTheme.ink)
+                            .lineLimit(3)
+                        Text(model.book.author.isEmpty ? "未知作者" : model.book.author)
+                            .font(.subheadline)
+                            .foregroundStyle(ReadingTheme.secondaryInk)
+                        HStack(spacing: 6) {
+                            if let kind = model.book.kind, !kind.isEmpty {
+                                StatusPill(text: kind, color: ReadingTheme.ink)
+                            }
+                            StatusPill(text: model.source.bookSourceName, color: ReadingTheme.secondaryInk, systemImage: "globe")
+                        }
+                        .lineLimit(1)
                     }
-                    Text(model.source.bookSourceName)
-                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-            }
-            if let latest = model.book.latestChapterTitle, !latest.isEmpty {
-                Text("更新至 \(latest)")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(spacing: 12) { readingActions }
-                } else {
-                    HStack(spacing: 12) { readingActions }
+                if let latest = model.book.latestChapterTitle, !latest.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .font(.caption2)
+                            .foregroundStyle(ReadingTheme.prismDetail)
+                        Text("更新至 \(latest)")
+                            .font(.caption)
+                            .foregroundStyle(ReadingTheme.secondaryInk)
+                            .lineLimit(2)
+                    }
                 }
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 12) { readingActions }
+                    } else {
+                        HStack(spacing: 12) { readingActions }
+                    }
+                }
+                .controlSize(.large)
             }
-            .controlSize(.large)
+            .padding(18)
         }
-        .padding(.top, 16)
+        .padding(.top, 12)
     }
 
     @ViewBuilder
@@ -279,64 +311,76 @@ struct BookDetailView: View {
     }
 
     private var chapterCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("目录").font(.headline)
-                Spacer()
-                Text("\(model.chapters.count) 章").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.bottom, 12)
-            if model.state == .loading || model.state == .idle {
-                HStack { Spacer(); ProgressView("正在解析目录…"); Spacer() }.padding(.vertical, 28)
-            } else if model.state == .findingSource {
-                HStack { Spacer(); ProgressView("当前源不可用，正在自动寻找可用源…"); Spacer() }
-                    .padding(.vertical, 28)
-            } else if model.state == .failed {
-                ReadingUnavailableView(
-                    "没有找到可用目录",
-                    systemImage: "exclamationmark.arrow.triangle.2.circlepath",
-                    description: Text("已自动尝试其他可搜索书源，可稍后刷新重试或手动换源。")
-                )
-                .padding(.vertical, 12)
-            } else {
-                ForEach(Array(model.chapters.filter { !$0.isVolume }.prefix(8).enumerated()), id: \.element.id) { offset, chapter in
-                    if offset > 0 { Divider() }
-                    if chapter.isVolume {
-                        Text(chapter.title).font(.subheadline.bold()).foregroundStyle(ReadingTheme.accent)
-                            .padding(.vertical, 12)
-                    } else {
-                        NavigationLink {
-                            ReaderView(
-                                book: model.book,
-                                chapters: model.chapters,
-                                initialIndex: chapter.index,
-                                source: model.source
-                            )
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(String(format: "%02d", chapter.index + 1))
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 28)
-                                Text(chapter.title).font(.subheadline).foregroundStyle(.primary).lineLimit(2)
-                                Spacer()
-                                if chapter.isVip { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.orange) }
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+        ReadingSoftCard {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Capsule()
+                        .fill(ReadingTheme.prismVerticalGradient)
+                        .frame(width: 3.5, height: 15)
+                    Text("目录")
+                        .font(.headline)
+                        .foregroundStyle(ReadingTheme.ink)
+                    Spacer()
+                    Text("\(model.chapters.count) 章")
+                        .font(.caption)
+                        .foregroundStyle(ReadingTheme.secondaryInk)
+                }
+                .padding(.bottom, 12)
+                if model.state == .loading || model.state == .idle {
+                    HStack { Spacer(); ProgressView("正在解析目录…"); Spacer() }.padding(.vertical, 28)
+                } else if model.state == .findingSource {
+                    HStack { Spacer(); ProgressView("当前源不可用，正在自动寻找可用源…"); Spacer() }
+                        .padding(.vertical, 28)
+                } else if model.state == .failed {
+                    ReadingUnavailableView(
+                        "没有找到可用目录",
+                        systemImage: "exclamationmark.arrow.triangle.2.circlepath",
+                        description: Text("已自动尝试其他可搜索书源，可稍后刷新重试或手动换源。")
+                    )
+                    .padding(.vertical, 12)
+                } else {
+                    ForEach(Array(model.chapters.filter { !$0.isVolume }.prefix(8).enumerated()), id: \.element.id) { offset, chapter in
+                        if offset > 0 { Divider() }
+                        if chapter.isVolume {
+                            Text(chapter.title).font(.subheadline.bold()).foregroundStyle(ReadingTheme.accent)
+                                .padding(.vertical, 12)
+                        } else {
+                            NavigationLink {
+                                ReaderView(
+                                    book: model.book,
+                                    chapters: model.chapters,
+                                    initialIndex: chapter.index,
+                                    source: model.source
+                                )
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Text(String(format: "%02d", chapter.index + 1))
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 28)
+                                    Text(chapter.title).font(.subheadline).foregroundStyle(ReadingTheme.ink).lineLimit(2)
+                                    Spacer()
+                                    if chapter.isVip { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.orange) }
+                                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 12)
                             }
-                            .padding(.vertical, 12)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
-                if model.chapters.count > 8 {
-                    Divider()
-                    Button {
-                        showsTableOfContents = true
-                    } label: {
-                        Label("查看全部目录", systemImage: "list.bullet")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                    if model.chapters.count > 8 {
+                        Divider()
+                        Button {
+                            showsTableOfContents = true
+                        } label: {
+                            Label("查看全部目录", systemImage: "list.bullet")
+                                .font(.subheadline.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 12)
+                                .padding(.bottom, 4)
+                        }
                     }
                 }
             }
+            .padding(18)
         }
     }
 }

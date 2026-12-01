@@ -38,9 +38,13 @@ struct ReadingHistoryView: View {
                             } label: {
                                 HStack(spacing: 13) {
                                     Image(systemName: "book.pages.fill")
-                                        .foregroundStyle(ReadingTheme.accent)
+                                        .foregroundStyle(ReadingTheme.ink)
                                         .frame(width: 38, height: 38)
-                                        .background(ReadingTheme.accentSoft.opacity(0.55), in: RoundedRectangle(cornerRadius: 11))
+                                        .background(ReadingTheme.prismLavender.opacity(0.15), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .strokeBorder(ReadingTheme.prismLavender.opacity(0.24), lineWidth: 0.6)
+                                        }
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(record.bookName).font(.headline)
                                         Text(duration(record.readTime))

@@ -33,7 +33,7 @@ struct SyntaxCodeEditor: UIViewRepresentable {
         view.delegate = context.coordinator
         view.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         view.backgroundColor = .secondarySystemGroupedBackground
-        view.tintColor = UIColor(ReadingTheme.accent)
+        view.tintColor = ReadingTheme.accentUIColor
         view.textContainerInset = UIEdgeInsets(top: 14, left: 12, bottom: 20, right: 12)
         view.autocorrectionType = .no
         view.autocapitalizationType = .none
@@ -44,8 +44,12 @@ struct SyntaxCodeEditor: UIViewRepresentable {
         view.alwaysBounceVertical = true
         view.accessibilityIdentifier = "syntaxCodeEditor"
         if #available(iOS 16.0, *) { view.isFindInteractionEnabled = true }
+        let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
+        let resolvedTint = ReadingTheme.accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
         let bar = UIToolbar()
-        bar.tintColor = UIColor(ReadingTheme.accent)
+        bar.barStyle = style == .dark ? .black : .default
+        bar.overrideUserInterfaceStyle = style
+        bar.tintColor = resolvedTint
         bar.sizeToFit()
         bar.items = [
             UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), primaryAction: UIAction(title: "", subtitle: nil) { [weak view, coordinator = context.coordinator] _ in
@@ -60,8 +64,12 @@ struct SyntaxCodeEditor: UIViewRepresentable {
                 primaryAction: UIAction(title: "", subtitle: nil) { [weak view] _ in view?.insertText(symbol) })
         } + [UIBarButtonItem(systemItem: .flexibleSpace), UIBarButtonItem(title: "完成", primaryAction: UIAction(title: "", subtitle: nil) { [weak view] _ in view?.resignFirstResponder() })]
         bar.items?.last?.accessibilityIdentifier = "syntaxCodeEditor.done"
+        view.keyboardAppearance = style == .dark ? .dark : .light
         if #available(iOS 26.0, *) {
-            view.inputAccessoryView = CodeInputAccessory(items: bar.items ?? [])
+            let accessory = CodeInputAccessory(items: bar.items ?? [])
+            accessory.overrideUserInterfaceStyle = style
+            accessory.tintColor = resolvedTint
+            view.inputAccessoryView = accessory
         } else {
             view.inputAccessoryView = bar
         }
@@ -72,6 +80,14 @@ struct SyntaxCodeEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
+        let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
+        let resolvedTint = ReadingTheme.accentUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+        view.keyboardAppearance = style == .dark ? .dark : .light
+        view.inputAccessoryView?.overrideUserInterfaceStyle = style
+        view.inputAccessoryView?.tintColor = resolvedTint
+        if let toolbar = view.inputAccessoryView as? UIToolbar {
+            toolbar.barStyle = style == .dark ? .black : .default
+        }
         guard view.markedTextRange == nil else { return }
         // SwiftUI can render an older binding snapshot while the next native
         // keystroke is already in the text view. Wait for acknowledgement of

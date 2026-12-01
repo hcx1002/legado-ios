@@ -24,7 +24,12 @@ struct ReadingStatisticsView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(ReadingTheme.canvas)
+        .background {
+            ReadingTheme.canvas.ignoresSafeArea()
+                .overlay(alignment: .top) {
+                    ReadingAmbientHeaderBackdrop()
+                }
+        }
         .navigationBarHidden(true)
     }
 
@@ -64,25 +69,41 @@ struct ReadingStatisticsView: View {
                 .foregroundStyle(ReadingTheme.onAccent.opacity(0.7))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(22)
+        .padding(.horizontal, 22)
+        .padding(.top, 26)
+        .padding(.bottom, 22)
         .background(alignment: .bottomTrailing) {
-            Image("StatisticsBookArtwork")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 156, height: 106)
-                .opacity(0.48)
-                .padding(.trailing, 10)
-                .accessibilityHidden(true)
+            ZStack(alignment: .bottomTrailing) {
+                RadialGradient(
+                    colors: [ReadingTheme.prismLavender.opacity(0.18), ReadingTheme.prismSky.opacity(0.09), .clear],
+                    center: .bottomTrailing,
+                    startRadius: 8,
+                    endRadius: 150
+                )
+                .frame(width: 210, height: 140)
+                Image("StatisticsBookArtwork")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 158, height: 106)
+                    .opacity(0.68)
+                    .padding(.trailing, 10)
+            }
+            .accessibilityHidden(true)
         }
         .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [ReadingTheme.emphasisSurface, Color(white: 0.19), ReadingTheme.emphasisSurface],
-                    startPoint: .bottomLeading,
-                    endPoint: .topTrailing
-                ))
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(ReadingTheme.obsidianHeroGradient)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            PrismBookmarkRibbon(width: 11, height: 18)
+                .padding(.leading, 22)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(ReadingTheme.prismBorderGradient.opacity(0.7), lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("statistics.todayCard")
     }
@@ -91,17 +112,18 @@ struct ReadingStatisticsView: View {
         ReadingSoftCard {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    statisticTile(title: "累计阅读", value: duration(statistics.totalReadTime, compact: true), icon: "clock")
-                    statisticTile(title: "阅读书籍", value: "\(statistics.bookCount) 本", icon: "books.vertical")
+                    statisticTile(title: "累计阅读", value: duration(statistics.totalReadTime, compact: true), icon: "clock", tint: ReadingTheme.prismPeach)
+                    statisticTile(title: "阅读书籍", value: "\(statistics.bookCount) 本", icon: "books.vertical", tint: ReadingTheme.prismLavender)
                 }
                 Rectangle().fill(ReadingTheme.separator.opacity(0.45)).frame(height: 0.5)
                 HStack(spacing: 0) {
                     statisticTile(
                         title: "近 7 天",
                         value: duration(statistics.recentDays.reduce(0) { $0 + $1.readTime }, compact: true),
-                        icon: "calendar"
+                        icon: "calendar",
+                        tint: ReadingTheme.prismSky
                     )
-                    statisticTile(title: "连续阅读", value: "\(statistics.currentStreak) 天", icon: "chart.bar")
+                    statisticTile(title: "连续阅读", value: "\(statistics.currentStreak) 天", icon: "chart.bar", tint: ReadingTheme.prismMint)
                 }
             }
             .overlay {
@@ -114,15 +136,19 @@ struct ReadingStatisticsView: View {
         }
     }
 
-    private func statisticTile(title: String, value: String, icon: String) -> some View {
+    private func statisticTile(title: String, value: String, icon: String, tint: Color) -> some View {
         HStack(spacing: 12) {
             if !sizeCategory.isAccessibilityCategory {
                 Image(systemName: icon)
                     .environment(\.symbolVariants, .none)
-                    .font(.system(size: 20, weight: .regular))
-                    .foregroundStyle(ReadingTheme.accent)
-                    .frame(width: 38, height: 40)
-                    .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 14))
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(ReadingTheme.ink)
+                    .frame(width: 40, height: 40)
+                    .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(tint.opacity(0.24), lineWidth: 0.6)
+                    }
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -166,8 +192,13 @@ struct ReadingStatisticsView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                             Capsule()
-                                .fill(day.readTime > 0 ? ReadingTheme.accent.opacity(Calendar.current.isDateInToday(day.date) ? 1 : 0.3) : ReadingTheme.accentSoft)
+                                .fill(barFill(for: day))
                                 .frame(width: 24, height: barHeight(day.readTime, availableHeight: chartHeight))
+                                .overlay {
+                                    if day.readTime > 0 && Calendar.current.isDateInToday(day.date) {
+                                        Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.6)
+                                    }
+                                }
                             Text(weekday(day.date))
                                 .font(.system(size: 12))
                                 .foregroundStyle(Calendar.current.isDateInToday(day.date) ? ReadingTheme.ink : .secondary)
@@ -190,20 +221,34 @@ struct ReadingStatisticsView: View {
             ReadingSoftCard {
                 HStack(spacing: 14) {
                     Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 23))
-                    Text("阅读记录").font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(ReadingTheme.ink)
+                        .frame(width: 36, height: 36)
+                        .background(ReadingTheme.prismLavender.opacity(0.15), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    Text("阅读记录")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(ReadingTheme.ink)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(ReadingTheme.secondaryInk)
                 }
-                .foregroundStyle(ReadingTheme.accent)
                 .frame(minHeight: 24)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
                 .contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("statistics.history")
+    }
+
+    private func barFill(for day: DailyReadingTotal) -> AnyShapeStyle {
+        guard day.readTime > 0 else { return AnyShapeStyle(ReadingTheme.accentSoft) }
+        if Calendar.current.isDateInToday(day.date) {
+            return AnyShapeStyle(ReadingTheme.prismVerticalGradient)
+        }
+        return AnyShapeStyle(ReadingTheme.prismDetail.opacity(0.45))
     }
 
     private func barHeight(_ milliseconds: Int64, availableHeight: CGFloat) -> CGFloat {

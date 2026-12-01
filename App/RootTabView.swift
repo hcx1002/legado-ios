@@ -238,7 +238,12 @@ private struct BookshelfView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(ReadingTheme.canvas)
+        .background {
+            ReadingTheme.canvas.ignoresSafeArea()
+                .overlay(alignment: .top) {
+                    ReadingAmbientHeaderBackdrop()
+                }
+        }
         .navigationBarHidden(true)
         .readingNavigationDestination(isPresented: Binding(
             get: { readerDestination != nil }, set: { if !$0 { readerDestination = nil } }
@@ -338,23 +343,42 @@ private struct BookshelfView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            HStack(spacing: 0) {
+            HStack(spacing: 2) {
                 Button { bookshelfLayout = "grid3" } label: {
                     Image(systemName: "square.grid.2x2.fill")
-                        .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.accent : .secondary)
-                        .frame(width: 44, height: 44)
+                        .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.accent : ReadingTheme.secondaryInk)
+                        .frame(width: 40, height: 36)
+                        .background {
+                            if bookshelfLayout.hasPrefix("grid") {
+                                Capsule()
+                                    .fill(ReadingTheme.surface)
+                                    .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+                            }
+                        }
                 }
                 .accessibilityLabel("网格布局")
                 .accessibilityAddTraits(bookshelfLayout.hasPrefix("grid") ? .isSelected : [])
                 Button { bookshelfLayout = "list" } label: {
                     Image(systemName: "list.bullet")
-                        .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? .secondary : ReadingTheme.accent)
-                        .frame(width: 44, height: 44)
+                        .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.secondaryInk : ReadingTheme.accent)
+                        .frame(width: 40, height: 36)
+                        .background {
+                            if !bookshelfLayout.hasPrefix("grid") {
+                                Capsule()
+                                    .fill(ReadingTheme.surface)
+                                    .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+                            }
+                        }
                 }
                 .accessibilityLabel("列表布局")
                 .accessibilityAddTraits(bookshelfLayout.hasPrefix("grid") ? [] : .isSelected)
             }
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: 16, weight: .medium))
+            .padding(3)
+            .background(ReadingTheme.accentSoft.opacity(0.9), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(ReadingTheme.separator.opacity(0.55), lineWidth: 0.5)
+            }
             .buttonStyle(.plain)
         }
         .padding(.bottom, 20)
@@ -419,7 +443,9 @@ private struct BookshelfView: View {
                         .frame(minHeight: 44)
                         .overlay(alignment: .bottom) {
                             if selectedGroupID == group.id {
-                                Rectangle().fill(ReadingTheme.accent).frame(height: 2)
+                                Capsule()
+                                    .fill(ReadingTheme.prismGradient)
+                                    .frame(height: 2.5)
                             }
                         }
                         .accessibilityAddTraits(selectedGroupID == group.id ? .isSelected : [])
@@ -595,39 +621,49 @@ private struct ContinueReadingCard: View {
                     .foregroundStyle(ReadingTheme.ink)
                     .lineLimit(2)
                 Text(book.author.isEmpty ? "未知作者" : book.author)
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .padding(.top, 7)
+                    .font(.subheadline).foregroundStyle(ReadingTheme.secondaryInk)
+                    .padding(.top, 6)
                 Text(BookReadingPresentation.position(book))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(ReadingTheme.secondaryInk)
                     .lineLimit(2)
-                    .padding(.top, 20)
+                    .padding(.top, 18)
                 if book.totalChapterNum > 0 {
                     HStack(spacing: 10) {
                         ReadingProgressLine(value: BookReadingPresentation.progress(book))
                         Text("\(Int((BookReadingPresentation.progress(book) * 100).rounded()))%")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(ReadingTheme.secondaryInk)
                     }
                     .padding(.top, 12)
                 }
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Text("继续阅读")
                     Image(systemName: "arrow.right")
+                        .font(.caption2.weight(.bold))
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(ReadingTheme.onAccent)
                 .padding(.horizontal, 18)
-                .frame(minHeight: 40)
+                .frame(minHeight: 38)
                 .background(ReadingTheme.accentFill, in: Capsule())
-                .padding(.top, 20)
+                .overlay {
+                    Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
+                }
+                .padding(.top, 18)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !dynamicTypeSize.isAccessibilitySize {
-                BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.coverUrl, width: 94, height: 140)
+                BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.coverUrl, width: 92, height: 136)
             }
         }
-        .padding(20)
-        .background(ReadingTheme.groupedCanvas, in: RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
+        .padding(.bottom, 20)
+        .readingFrostedGlass(cornerRadius: 22, prismRim: true, layered: true)
+        .overlay(alignment: .topLeading) {
+            PrismBookmarkRibbon(width: 11, height: 18)
+                .padding(.leading, 24)
+        }
     }
 }
 
@@ -839,27 +875,36 @@ private struct EmptyBookshelfHero: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image("BookshelfEmptyArtwork")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 168, height: 112)
-                .opacity(colorScheme == .dark ? 0.78 : 1)
-                .accessibilityHidden(true)
+            ZStack {
+                if colorScheme == .light {
+                    Ellipse()
+                        .fill(ReadingTheme.prismGradient.opacity(0.16))
+                        .frame(width: 148, height: 34)
+                        .blur(radius: 18)
+                        .offset(y: 38)
+                }
+                Image("BookshelfEmptyArtwork")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 184, height: 122)
+                    .opacity(colorScheme == .dark ? 0.88 : 1)
+            }
+            .accessibilityHidden(true)
             Text("书架还是空的")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(ReadingTheme.ink)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.top, 22)
+                .padding(.top, 20)
             Text("导入本地书，或添加书源后搜索书籍")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ReadingTheme.secondaryInk)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
+                .padding(.top, 10)
             Button(action: onImport) {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: 17, weight: .semibold))
                         .accessibilityHidden(true)
                     Text("导入本地书")
                         .font(.headline)
@@ -867,8 +912,12 @@ private struct EmptyBookshelfHero: View {
                 .foregroundStyle(ReadingTheme.onAccent)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 14)
-                .frame(minWidth: 170, minHeight: 44)
+                .frame(minWidth: 176, minHeight: 46)
                 .background(ReadingTheme.accentFill, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
+                }
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 10, x: 0, y: 4)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -876,11 +925,15 @@ private struct EmptyBookshelfHero: View {
             .padding(.top, 28)
             NavigationLink { SourceManagementView() } label: {
                 Text("添加书源")
-                    .font(.body)
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(ReadingTheme.ink)
-                    .padding(.horizontal, 24)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 26)
+                    .frame(minWidth: 132, minHeight: 44)
+                    .background(ReadingTheme.surface.opacity(colorScheme == .dark ? 0.8 : 0.9), in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(ReadingTheme.separator.opacity(0.8), lineWidth: 0.75)
+                    }
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("bookshelf.addSource")
@@ -965,8 +1018,11 @@ private struct BookshelfRow: View {
                     Spacer(minLength: 0)
                     if book.lastCheckCount > 0 {
                         Text("+\(book.lastCheckCount)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(ReadingTheme.accent)
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(ReadingTheme.coral)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(ReadingTheme.coral.opacity(0.12), in: Capsule())
                             .fixedSize()
                             .accessibilityLabel("更新 \(book.lastCheckCount) 章")
                     }
@@ -1109,21 +1165,29 @@ struct SearchView: View {
 
     private var discoveryPrompt: some View {
         Button { searchIsPresented = true } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "magnifyingglass")
-                    .font(.body)
-                    .foregroundStyle(ReadingTheme.accent)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("搜索书名或作者")
-                        .font(.headline.weight(.medium))
-                        .foregroundStyle(.primary)
-                    Text("\(searchableSourceCount) 个书源 · \(scopeDisplay)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            ReadingSoftCard(prismRim: true) {
+                HStack(alignment: .center, spacing: 14) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(ReadingTheme.accent)
+                        .frame(width: 42, height: 42)
+                        .background(ReadingTheme.prismLavender.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("搜索书名或作者")
+                            .font(.headline.weight(.medium))
+                            .foregroundStyle(ReadingTheme.ink)
+                        Text("\(searchableSourceCount) 个书源 · \(scopeDisplay)")
+                            .font(.caption)
+                            .foregroundStyle(ReadingTheme.secondaryInk)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ReadingTheme.secondaryInk.opacity(0.7))
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
             }
-            .padding(.vertical, 20)
         }
         .buttonStyle(.plain)
     }
@@ -1292,7 +1356,7 @@ struct SearchView: View {
             .padding(.top, 10)
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 18))
+        .readingFrostedGlass(cornerRadius: 18)
     }
 
     private var searchHistoryView: some View {
@@ -1516,10 +1580,15 @@ private struct SettingsView: View {
                 Image("BrandIcon")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 58, height: 58)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(width: 60, height: 60)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(ReadingTheme.prismBorderGradient, lineWidth: 0.75)
+                    }
+                    .shadow(color: ReadingTheme.prismLavender.opacity(colorScheme == .dark ? 0.22 : 0.16), radius: 8, x: 0, y: 4)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(AppIdentity.name)
                         .font(.headline)
                         .foregroundStyle(ProfileTheme.ink)
@@ -1533,22 +1602,16 @@ private struct SettingsView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(ProfileTheme.ink.opacity(0.75))
-                    .frame(width: 26, height: 26)
-                    .background(ProfileTheme.detail.opacity(0.10), in: Circle())
+                    .frame(width: 28, height: 28)
+                    .background(ReadingTheme.accentSoft.opacity(0.85), in: Circle())
                     .accessibilityHidden(true)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [ProfileTheme.surface, ProfileTheme.appCardTint],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(ProfileTheme.surface.opacity(0.9), lineWidth: 0.75)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
+            .readingFrostedGlass(cornerRadius: 20, prismRim: true, layered: true)
+            .overlay(alignment: .topTrailing) {
+                PrismBookmarkRibbon(width: 10, height: 16)
+                    .padding(.trailing, 22)
             }
         }
         .buttonStyle(.plain)
@@ -1618,13 +1681,14 @@ private struct SettingsView: View {
     }
 
     private func settingSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.body)
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(ProfileTheme.secondary)
+                .padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0, content: content)
-                .background(ProfileTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .readingFrostedGlass(cornerRadius: 20)
         }
     }
 
@@ -1705,25 +1769,13 @@ private struct ProfileDestination<Content: View>: View {
 }
 
 private enum ProfileTheme {
-    static let canvas = adaptive(0xF8F8F7, dark: 0x141416)
-    static let surface = adaptive(0xFFFFFF, dark: 0x232326)
-    static let appCardTint = adaptive(0xFBF3EC, dark: 0x302923)
-    static let ink = adaptive(0x171817, dark: 0xF3F0EC)
-    static let secondary = adaptive(0x898A8C, dark: 0xA5A2A0)
-    static let detail = adaptive(0xBA916B, dark: 0xD1AB84)
-    static let separator = adaptive(0xEAEAEA, dark: 0x373638)
-
-    private static func adaptive(_ light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(
-                red: CGFloat((hex >> 16) & 0xff) / 255,
-                green: CGFloat((hex >> 8) & 0xff) / 255,
-                blue: CGFloat(hex & 0xff) / 255,
-                alpha: 1
-            )
-        })
-    }
+    static let canvas = ReadingTheme.canvas
+    static let surface = ReadingTheme.surface
+    static let appCardTint = ReadingTheme.groupedCanvas
+    static let ink = ReadingTheme.ink
+    static let secondary = ReadingTheme.secondaryInk
+    static let detail = ReadingTheme.prismDetail
+    static let separator = ReadingTheme.separator
 }
 
 private struct ProfileSettingIcon: View {

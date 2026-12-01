@@ -45,13 +45,7 @@ struct ExploreView: View {
         .background {
             ReadingTheme.canvas.ignoresSafeArea()
                 .overlay(alignment: .top) {
-                    if !sources.isEmpty {
-                        ExploreHeaderWave()
-                            .fill(ReadingTheme.groupedCanvas.opacity(0.6))
-                            .frame(height: 160)
-                            .padding(.top, 46)
-                            .accessibilityHidden(true)
-                    }
+                    ReadingAmbientHeaderBackdrop()
                 }
         }
         .navigationBarHidden(true)
@@ -65,14 +59,7 @@ struct ExploreView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 NavigationLink { SearchView() } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 22, weight: .regular))
-                        .frame(width: 44, height: 44)
-                        .background {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(ReadingTheme.groupedCanvas.opacity(0.75))
-                                .shadow(color: .black.opacity(0.06), radius: 4, y: 3)
-                        }
+                    ReadingToolbarIcon(systemName: "magnifyingglass")
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("搜索")
@@ -80,7 +67,7 @@ struct ExploreView: View {
             }
             Text("下一本好书，在这里遇见")
                 .font(.subheadline)
-                .foregroundStyle(ReadingTheme.ink.opacity(0.55))
+                .foregroundStyle(ReadingTheme.secondaryInk)
         }
         .padding(.horizontal, 26)
         .padding(.top, 18)
@@ -89,54 +76,50 @@ struct ExploreView: View {
 
     private var introduction: some View {
         NavigationLink { SourceManagementView() } label: {
-            HStack(spacing: 11) {
+            HStack(spacing: 12) {
                 Image(systemName: "safari")
-                    .font(.system(size: 27, weight: .light))
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(ReadingTheme.ink)
                     .frame(width: 46, height: 46)
-                    .background(ReadingTheme.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                    .shadow(color: .black.opacity(0.07), radius: 8, y: 5)
+                    .background(ReadingTheme.prismSky.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
+                    }
                     .accessibilityHidden(true)
-                Rectangle()
-                    .fill(ReadingTheme.ink.opacity(0.28))
-                    .frame(width: 0.5, height: 36)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("从喜欢的书源开始")
                         .font(.headline)
+                        .foregroundStyle(ReadingTheme.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Text("浏览分类与榜单，发现更多故事")
                         .font(.caption)
-                        .foregroundStyle(ReadingTheme.ink.opacity(0.55))
+                        .foregroundStyle(ReadingTheme.secondaryInk)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ReadingTheme.ink.opacity(0.7))
                     .frame(width: 28, height: 28)
-                    .background(ReadingTheme.surface.opacity(sources.isEmpty ? 0 : 0.9), in: Circle())
+                    .background(ReadingTheme.accentSoft.opacity(0.85), in: Circle())
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, sources.isEmpty ? 20 : 23)
+            .padding(.horizontal, 18)
+            .padding(.vertical, sources.isEmpty ? 20 : 22)
             .background(alignment: .trailing) {
                 Image("ExploreBookStack")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 112, height: 86)
-                    .opacity(colorScheme == .dark ? 0.16 : 0.55)
+                    .opacity(colorScheme == .dark ? 0.28 : 0.65)
                     .padding(.trailing, 10)
                     .accessibilityHidden(true)
             }
-            .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [ReadingTheme.groupedCanvas.opacity(0.8), ReadingTheme.groupedCanvas],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 20))
+            .readingFrostedGlass(cornerRadius: 22, prismRim: true, layered: true)
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityHint("添加与管理书源")
@@ -147,12 +130,13 @@ struct ExploreView: View {
         HStack(spacing: 10) {
             if !sources.isEmpty {
                 Capsule()
-                    .fill(ReadingTheme.ink)
+                    .fill(ReadingTheme.prismVerticalGradient)
                     .frame(width: 4, height: 18)
                     .accessibilityHidden(true)
             }
             Text("分类与榜单")
                 .font(.title3.bold())
+                .foregroundStyle(ReadingTheme.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             NavigationLink { SourceManagementView() } label: {
@@ -164,7 +148,7 @@ struct ExploreView: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                 }
-                .foregroundStyle(ReadingTheme.ink.opacity(0.55))
+                .foregroundStyle(ReadingTheme.secondaryInk)
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
@@ -176,36 +160,44 @@ struct ExploreView: View {
 
     private var emptyState: some View {
         VStack(spacing: 0) {
-            Image("ExploreEmptyBook")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 150, height: 100)
-                .opacity(colorScheme == .dark ? 0.75 : 1)
-                .accessibilityHidden(true)
+            ZStack {
+                if colorScheme == .light {
+                    Ellipse()
+                        .fill(ReadingTheme.prismGradient.opacity(0.16))
+                        .frame(width: 142, height: 32)
+                        .blur(radius: 18)
+                        .offset(y: 34)
+                }
+                Image("ExploreEmptyBook")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 168, height: 112)
+                    .opacity(colorScheme == .dark ? 0.86 : 1)
+            }
+            .accessibilityHidden(true)
             Text("暂无发现书源")
                 .font(.title3.bold())
-                .padding(.top, 12)
+                .foregroundStyle(ReadingTheme.ink)
+                .padding(.top, 14)
             Text("添加带有发现分类的书源，即可在这里浏览书籍")
                 .font(.subheadline)
-                .foregroundStyle(ReadingTheme.ink.opacity(0.55))
+                .foregroundStyle(ReadingTheme.secondaryInk)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
+                .padding(.top, 12)
             NavigationLink { SourceManagementView() } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 16, weight: .semibold))
                     Text("添加书源").font(.subheadline.weight(.semibold))
                 }
                 .foregroundStyle(ReadingTheme.onAccent)
-                .frame(width: 166, height: 40)
-                .background {
-                    Capsule().fill(LinearGradient(
-                        colors: [ReadingTheme.accentFill, ReadingTheme.emphasisSurface],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
+                .frame(width: 172, height: 44)
+                .background(ReadingTheme.accentFill, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
                 }
-                .padding(.vertical, 2)
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 10, x: 0, y: 4)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -213,7 +205,7 @@ struct ExploreView: View {
             .padding(.top, 28)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 54)
+        .padding(.top, 48)
     }
 }
 
@@ -223,41 +215,41 @@ private struct ExploreSourceRow: View {
     @ScaledMetric(relativeTo: .body) private var nameSize: CGFloat = 16
 
     var body: some View {
-        HStack(spacing: 16) {
+        let tint = ReadingTheme.prismTint(for: position)
+        HStack(spacing: 15) {
             ExploreSourceIcon(source: source, position: position)
-                .frame(width: 26, height: 26)
+                .frame(width: 24, height: 24)
                 .frame(width: 44, height: 44)
                 .background {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(LinearGradient(colors: [ReadingTheme.groupedCanvas.opacity(0.65), ReadingTheme.groupedCanvas.opacity(0.9)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .fill(tint.opacity(0.14))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(tint.opacity(0.24), lineWidth: 0.65)
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.bookSourceName)
                     .font(.system(size: nameSize, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ReadingTheme.ink)
                     .lineLimit(2)
                 Text(source.groups.isEmpty ? (URL(string: source.bookSourceUrl)?.host ?? source.bookSourceUrl) : source.groups.joined(separator: " · "))
                     .font(.caption)
-                    .foregroundStyle(ReadingTheme.ink.opacity(0.55))
+                    .foregroundStyle(ReadingTheme.secondaryInk)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(ReadingTheme.ink.opacity(0.55))
+                .foregroundStyle(ReadingTheme.secondaryInk.opacity(0.7))
                 .padding(.trailing, 4)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(ReadingTheme.surface)
-                .shadow(color: .black.opacity(0.035), radius: 12, y: 6)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .readingFrostedGlass(cornerRadius: 18)
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -390,7 +382,9 @@ private struct ExploreSourceView: View {
                         .foregroundStyle(model.selectedKind?.id == kind.id ? Color.primary : .secondary)
                         .overlay(alignment: .bottom) {
                             if model.selectedKind?.id == kind.id {
-                                Rectangle().fill(Color.primary).frame(height: 2)
+                                Capsule()
+                                    .fill(ReadingTheme.prismGradient)
+                                    .frame(height: 2.5)
                             }
                         }
                         .accessibilityAddTraits(model.selectedKind?.id == kind.id ? .isSelected : [])

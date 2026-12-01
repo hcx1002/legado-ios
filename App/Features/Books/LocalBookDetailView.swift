@@ -100,7 +100,12 @@ struct LocalBookDetailView: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 30)
         }
-        .background(ReadingTheme.canvas)
+        .background {
+            ReadingTheme.canvas.ignoresSafeArea()
+                .overlay(alignment: .top) {
+                    ReadingAmbientHeaderBackdrop(height: 200)
+                }
+        }
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

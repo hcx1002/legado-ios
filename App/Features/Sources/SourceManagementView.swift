@@ -70,11 +70,15 @@ struct SourceManagementView: View {
                         Button("二维码导入", systemImage: "qrcode.viewfinder") { showsQRImporter = true }
                     } label: {
                         Label("导入书源", systemImage: "plus")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 15, weight: .semibold))
                             .padding(.horizontal, 28)
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 42)
                             .foregroundStyle(ReadingTheme.onAccent)
                             .background(ReadingTheme.accentFill, in: Capsule())
+                            .overlay {
+                                Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
+                            }
+                            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
                     }
                     .padding(.top, 26)
                     .accessibilityIdentifier("sources.import")
