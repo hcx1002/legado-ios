@@ -36,20 +36,20 @@
       ],
       "versions": [
         {
-          "version": "0.1.16.2",
-          "buildVersion": "32",
-          "date": "2026-11-27T03:33:33Z",
-          "localizedDescription": "幻彩希阅读 0.1.16.2（构建 32），支持 iOS / iPadOS 15.0 及以上。\n\n- **段评与本章说卡片支持**　新增原生 SVG 矢量图渲染器与 TextKit 图文混排，小说正文内嵌的段评/本章说 SVG 卡片留在文字阅读器中正常排版显示，不再误切为漫画模式。\n- **点击卡片半屏查看评论**　修复图片 URL 中 `&para=` 被误转义及 `data:` URI 尾部 JSON 选项污染解码的问题；在翻页与连续滚动模式下支持点击段评/本章说卡片执行书源交互脚本，并以半屏弹窗（支持上拉全屏）展示评论页，同时修复含中文参数链接的内置浏览器加载问题。\n- **全新品牌与图标**　统一应用品牌为「幻彩希阅读」，更换全新磨砂玻璃幻彩书本图标，更新「我的」「关于」页面及 README，完整保留上游开源署名与 GPL v3 声明。\n\n下载附件中的无签名 IPA，使用 SideStore、AltStore、LiveContainer 或自签工具安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v0.1.16.2/legado-ios-v0.1.16.2-build32-unsigned.ipa",
-          "size": 18577594,
+          "version": "1.0.1",
+          "buildVersion": "33",
+          "date": "2026-12-01T10:19:49Z",
+          "localizedDescription": "幻彩希阅读 1.0.1（构建 33），支持 iOS / iPadOS 15.0 及以上。\n\n- **全新磨砂玻璃幻彩视觉体系**　升级书架、发现、搜索、书籍详情、阅读统计、阅读记录、书源管理及「我的」页面视觉与排版，新增幻彩边框卡片、书签丝带与环境光晕效果，全面焕新各页面空状态与头图插画。\n- **接入 AltStore / SideStore 应用源与在线检查更新**　在「关于」页面新增「应用源与更新」分组，支持实时拉取应用源检查新版本与更新说明，一键唤起 AltStore Classic / SideStore 添加应用源或复制源地址；新增 GitHub Pages 一键添加页与正式版自动更新应用源工作流。\n- **书源体验与文档完善**　补充大灰狼书源搜索、正文排版与段评交互兼容优化说明，刷新全套新版演示截图，并升级应用源生成脚本自动读取截图真实分辨率。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
+          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.1/legado-ios-v1.0.1-build33-unsigned.ipa",
+          "size": 18540472,
           "minOSVersion": "15.0"
         }
       ],
-      "version": "0.1.16.2",
-      "versionDate": "2026-11-27T03:33:33Z",
-      "versionDescription": "幻彩希阅读 0.1.16.2（构建 32），支持 iOS / iPadOS 15.0 及以上。\n\n- **段评与本章说卡片支持**　新增原生 SVG 矢量图渲染器与 TextKit 图文混排，小说正文内嵌的段评/本章说 SVG 卡片留在文字阅读器中正常排版显示，不再误切为漫画模式。\n- **点击卡片半屏查看评论**　修复图片 URL 中 `&para=` 被误转义及 `data:` URI 尾部 JSON 选项污染解码的问题；在翻页与连续滚动模式下支持点击段评/本章说卡片执行书源交互脚本，并以半屏弹窗（支持上拉全屏）展示评论页，同时修复含中文参数链接的内置浏览器加载问题。\n- **全新品牌与图标**　统一应用品牌为「幻彩希阅读」，更换全新磨砂玻璃幻彩书本图标，更新「我的」「关于」页面及 README，完整保留上游开源署名与 GPL v3 声明。\n\n下载附件中的无签名 IPA，使用 SideStore、AltStore、LiveContainer 或自签工具安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v0.1.16.2/legado-ios-v0.1.16.2-build32-unsigned.ipa",
-      "size": 18577594,
+      "version": "1.0.1",
+      "versionDate": "2026-12-01T10:19:49Z",
+      "versionDescription": "幻彩希阅读 1.0.1（构建 33），支持 iOS / iPadOS 15.0 及以上。\n\n- **全新磨砂玻璃幻彩视觉体系**　升级书架、发现、搜索、书籍详情、阅读统计、阅读记录、书源管理及「我的」页面视觉与排版，新增幻彩边框卡片、书签丝带与环境光晕效果，全面焕新各页面空状态与头图插画。\n- **接入 AltStore / SideStore 应用源与在线检查更新**　在「关于」页面新增「应用源与更新」分组，支持实时拉取应用源检查新版本与更新说明，一键唤起 AltStore Classic / SideStore 添加应用源或复制源地址；新增 GitHub Pages 一键添加页与正式版自动更新应用源工作流。\n- **书源体验与文档完善**　补充大灰狼书源搜索、正文排版与段评交互兼容优化说明，刷新全套新版演示截图，并升级应用源生成脚本自动读取截图真实分辨率。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
+      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.1/legado-ios-v1.0.1-build33-unsigned.ipa",
+      "size": 18540472,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
