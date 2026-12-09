@@ -20,8 +20,8 @@
       "screenshots": [
         {
           "imageURL": "https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/images/bookshelf.png",
-          "width": 1206,
-          "height": 2622
+          "width": 1179,
+          "height": 2556
         },
         {
           "imageURL": "https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/images/search.png",
@@ -36,24 +36,25 @@
       ],
       "versions": [
         {
-          "version": "1.0.1",
-          "buildVersion": "33",
-          "date": "2026-12-01T10:19:49Z",
-          "localizedDescription": "幻彩希阅读 1.0.1（构建 33），支持 iOS / iPadOS 15.0 及以上。\n\n- **全新磨砂玻璃幻彩视觉体系**　升级书架、发现、搜索、书籍详情、阅读统计、阅读记录、书源管理及「我的」页面视觉与排版，新增幻彩边框卡片、书签丝带与环境光晕效果，全面焕新各页面空状态与头图插画。\n- **接入 AltStore / SideStore 应用源与在线检查更新**　在「关于」页面新增「应用源与更新」分组，支持实时拉取应用源检查新版本与更新说明，一键唤起 AltStore Classic / SideStore 添加应用源或复制源地址；新增 GitHub Pages 一键添加页与正式版自动更新应用源工作流。\n- **书源体验与文档完善**　补充大灰狼书源搜索、正文排版与段评交互兼容优化说明，刷新全套新版演示截图，并升级应用源生成脚本自动读取截图真实分辨率。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.1/legado-ios-v1.0.1-build33-unsigned.ipa",
-          "size": 18540472,
+          "version": "1.0.2",
+          "buildVersion": "34",
+          "date": "2026-12-09T03:06:09Z",
+          "localizedDescription": "幻彩希阅读 1.0.2（构建 34），支持 iOS / iPadOS 15.0 及以上。\n\n- **液态玻璃书架与「暗夜琉璃」视觉升级**\n  移除首页「继续阅读」区块，将每本书重塑为 18pt 一体成型水晶卡片，支持封面铺满、底部渐进磨砂与封面主色深琉璃着色、锐利 1pt 边缘高光折射与彩色透光底影；升级深色模式为深邃「暗夜琉璃」背景与浅色暖白画布，并为「我的」页面换装浅色/深色双版水晶书堆头图。\n- **首页秒开体验优化**\n  新增书架冷启动快照同步首帧渲染与封面磁盘缓存，并行化启动数据加载，消除打开首页时先显示空书架再跳出书籍的闪烁问题。\n- **WebDAV 云备份与局域网 Web 电脑端阅读 / Wi-Fi 传书**\n  新增兼容 Android 备份格式的 WebDAV 备份/恢复、阅读进度双向同步与远程书库；内置离线局域网 HTTP 电脑端阅读器与拖拽 Wi-Fi 传书服务，支持全网搜书、进度回写与二维码扫码访问。\n- **多格式阅读与听书支持**\n  新增原生 PDFKit PDF 阅读器、`.cbz`/`.zip` 漫画与压缩包小说导入、漫画双指缩放/日漫翻页/护眼暗色滤镜，以及支持锁屏控制与倍速定时的听书书源原生音频播放器。\n- **阅读体验与规则兼容全面补齐**\n  新增简繁转换（含 JS `t2s`/`s2t`）、词典规则查词、本章/全书搜索、单章换源、换封面与缓存书导出 EPUB；补齐书源持久化 Cookie、`loginCheckJs` 自动检测恢复、TTF 字体反爬解析、原生验证码弹窗、`payAction`/`callBackJs`、正文与封面图片解密、多阶段批量校验、发现动态控件、RSS 订阅入口、Sigma 口令导入与书源批量管理/导出。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
+          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.2/legado-ios-v1.0.2-build34-unsigned.ipa",
+          "size": 20598197,
           "minOSVersion": "15.0"
         }
       ],
-      "version": "1.0.1",
-      "versionDate": "2026-12-01T10:19:49Z",
-      "versionDescription": "幻彩希阅读 1.0.1（构建 33），支持 iOS / iPadOS 15.0 及以上。\n\n- **全新磨砂玻璃幻彩视觉体系**　升级书架、发现、搜索、书籍详情、阅读统计、阅读记录、书源管理及「我的」页面视觉与排版，新增幻彩边框卡片、书签丝带与环境光晕效果，全面焕新各页面空状态与头图插画。\n- **接入 AltStore / SideStore 应用源与在线检查更新**　在「关于」页面新增「应用源与更新」分组，支持实时拉取应用源检查新版本与更新说明，一键唤起 AltStore Classic / SideStore 添加应用源或复制源地址；新增 GitHub Pages 一键添加页与正式版自动更新应用源工作流。\n- **书源体验与文档完善**　补充大灰狼书源搜索、正文排版与段评交互兼容优化说明，刷新全套新版演示截图，并升级应用源生成脚本自动读取截图真实分辨率。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.1/legado-ios-v1.0.1-build33-unsigned.ipa",
-      "size": 18540472,
+      "version": "1.0.2",
+      "versionDate": "2026-12-09T03:06:09Z",
+      "versionDescription": "幻彩希阅读 1.0.2（构建 34），支持 iOS / iPadOS 15.0 及以上。\n\n- **液态玻璃书架与「暗夜琉璃」视觉升级**\n  移除首页「继续阅读」区块，将每本书重塑为 18pt 一体成型水晶卡片，支持封面铺满、底部渐进磨砂与封面主色深琉璃着色、锐利 1pt 边缘高光折射与彩色透光底影；升级深色模式为深邃「暗夜琉璃」背景与浅色暖白画布，并为「我的」页面换装浅色/深色双版水晶书堆头图。\n- **首页秒开体验优化**\n  新增书架冷启动快照同步首帧渲染与封面磁盘缓存，并行化启动数据加载，消除打开首页时先显示空书架再跳出书籍的闪烁问题。\n- **WebDAV 云备份与局域网 Web 电脑端阅读 / Wi-Fi 传书**\n  新增兼容 Android 备份格式的 WebDAV 备份/恢复、阅读进度双向同步与远程书库；内置离线局域网 HTTP 电脑端阅读器与拖拽 Wi-Fi 传书服务，支持全网搜书、进度回写与二维码扫码访问。\n- **多格式阅读与听书支持**\n  新增原生 PDFKit PDF 阅读器、`.cbz`/`.zip` 漫画与压缩包小说导入、漫画双指缩放/日漫翻页/护眼暗色滤镜，以及支持锁屏控制与倍速定时的听书书源原生音频播放器。\n- **阅读体验与规则兼容全面补齐**\n  新增简繁转换（含 JS `t2s`/`s2t`）、词典规则查词、本章/全书搜索、单章换源、换封面与缓存书导出 EPUB；补齐书源持久化 Cookie、`loginCheckJs` 自动检测恢复、TTF 字体反爬解析、原生验证码弹窗、`payAction`/`callBackJs`、正文与封面图片解密、多阶段批量校验、发现动态控件、RSS 订阅入口、Sigma 口令导入与书源批量管理/导出。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
+      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.2/legado-ios-v1.0.2-build34-unsigned.ipa",
+      "size": 20598197,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
           "NSCameraUsageDescription": "用于扫描书源和净化规则的导入二维码。",
+          "NSLocalNetworkUsageDescription": "用于在局域网内启动 Web 阅读与 Wi-Fi 传书服务，方便在电脑浏览器阅读书架书籍。",
           "NSPhotoLibraryAddUsageDescription": "用于保存阅读页面中的图片到照片图库。"
         }
       }
