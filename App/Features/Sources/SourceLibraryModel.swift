@@ -433,6 +433,79 @@ final class SourceLibraryModel: ObservableObject {
         await persist(updated, successTitle: "已删除分组 \(group)")
     }
 
+    func applyCheckResults(_ results: [BookSourceCheckResult]) async {
+        guard !results.isEmpty else { return }
+        let byID = Dictionary(uniqueKeysWithValues: results.map { ($0.sourceID, $0.updatedSource) })
+        var updated = sources
+        var changed = false
+        for index in updated.indices {
+            if let checked = byID[updated[index].id] {
+                updated[index].respondTime = checked.respondTime
+                updated[index].bookSourceGroup = checked.bookSourceGroup
+                changed = true
+            }
+        }
+        guard changed else { return }
+        await persist(updated, successTitle: nil)
+    }
+
+    func setExploreEnabled(_ enabled: Bool, for sourceIDs: Set<String>) async {
+        guard !sourceIDs.isEmpty else { return }
+        var updated = sources
+        for index in updated.indices where sourceIDs.contains(updated[index].id) {
+            updated[index].enabledExplore = enabled
+        }
+        await persist(updated, successTitle: enabled ? "已启用所选发现" : "已停用所选发现")
+    }
+
+    func moveToTop(sourceIDs: Set<String>) async {
+        guard !sourceIDs.isEmpty else { return }
+        var updated = sources
+        let minOrder = (updated.map(\.customOrder).min() ?? 0) - sourceIDs.count
+        var cursor = minOrder
+        for index in updated.indices where sourceIDs.contains(updated[index].id) {
+            updated[index].customOrder = cursor
+            cursor += 1
+        }
+        updated.sort { $0.customOrder < $1.customOrder }
+        await persist(updated, successTitle: "已置顶 \(sourceIDs.count) 个书源")
+    }
+
+    func moveToBottom(sourceIDs: Set<String>) async {
+        guard !sourceIDs.isEmpty else { return }
+        var updated = sources
+        var cursor = (updated.map(\.customOrder).max() ?? 0) + 1
+        for index in updated.indices where sourceIDs.contains(updated[index].id) {
+            updated[index].customOrder = cursor
+            cursor += 1
+        }
+        updated.sort { $0.customOrder < $1.customOrder }
+        await persist(updated, successTitle: "已置底 \(sourceIDs.count) 个书源")
+    }
+
+    func exportJSON(sourceIDs: Set<String>? = nil) throws -> Data {
+        let target: [BookSource]
+        if let sourceIDs {
+            target = sources.filter { sourceIDs.contains($0.id) }
+        } else {
+            target = sources
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(target)
+    }
+
+    func writeExportFile(sourceIDs: Set<String>? = nil, filename: String = "bookSources.json") throws -> URL {
+        let data = try exportJSON(sourceIDs: sourceIDs)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LegadoSourceExport", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safeName = filename.replacingOccurrences(of: "/", with: "_")
+        let url = dir.appendingPathComponent(safeName.hasSuffix(".json") ? safeName : "\(safeName).json")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
     func handleDeepLink(_ url: URL) async {
         if url.isFileURL {
             await previewFiles([url])

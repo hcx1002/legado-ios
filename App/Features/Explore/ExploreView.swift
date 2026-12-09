@@ -323,6 +323,9 @@ private struct ExploreHeaderWave: Shape {
 
 private struct ExploreSourceView: View {
     @StateObject private var model: ExploreSourceViewModel
+    @State private var isShowingKindsSheet = false
+    @State private var isShowingFiltersSheet = false
+    @State private var pendingKindFromSheet: ExploreKind?
 
     init(source: BookSource) {
         _model = StateObject(wrappedValue: ExploreSourceViewModel(
@@ -331,10 +334,17 @@ private struct ExploreSourceView: View {
         ))
     }
 
+    private var showsStickyHeader: Bool {
+        model.kinds.count > 1 || !model.interactiveControls.isEmpty
+    }
+
+    private var showsAllKindsButton: Bool {
+        model.kinds.count > 4 || model.kindSections.count > 1
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if model.kinds.count > 1 { kindPicker }
                 content
                 if model.isLoadingMore { ProgressView("继续加载…").padding(.vertical, 12) }
                 if let error = model.paginationError {
@@ -346,7 +356,12 @@ private struct ExploreSourceView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.vertical, 6)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsStickyHeader {
+                stickyHeader
+            }
         }
         .background(ReadingTheme.canvas)
         .navigationTitle(model.source.bookSourceName)
@@ -362,34 +377,347 @@ private struct ExploreSourceView: View {
                 }
             }
         }
+        .sheet(isPresented: $isShowingKindsSheet, onDismiss: {
+            if let kind = pendingKindFromSheet {
+                pendingKindFromSheet = nil
+                Task { await model.select(kind: kind) }
+            }
+        }) {
+            ExploreKindsSheet(model: model) { kind in
+                pendingKindFromSheet = kind
+            }
+        }
+        .sheet(isPresented: $isShowingFiltersSheet) {
+            ExploreFiltersSheet(model: model)
+        }
         .task { await model.load() }
         .refreshable { await model.reload() }
         .onReceive(NotificationCenter.default.publisher(for: AppJavaScriptUIBridge.exploreRefreshNotification)) { notification in
-            if let sourceID = notification.object as? String, sourceID == model.source.bookSourceUrl {
+            let sourceID = notification.object as? String ?? ""
+            if sourceID.isEmpty || sourceID == model.source.bookSourceUrl {
                 Task { await model.reload() }
             }
         }
     }
 
-    private var kindPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.kinds) { kind in
-                    Button(kind.title) { Task { await model.select(kind: kind) } }
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .foregroundStyle(model.selectedKind?.id == kind.id ? Color.primary : .secondary)
-                        .overlay(alignment: .bottom) {
-                            if model.selectedKind?.id == kind.id {
-                                Capsule()
-                                    .fill(ReadingTheme.prismGradient)
-                                    .frame(height: 2.5)
+    private var stickyHeader: some View {
+        VStack(spacing: 0) {
+            if model.kinds.count > 1 {
+                kindTabBar
+            }
+            if !model.interactiveControls.isEmpty {
+                filterChipBar
+            }
+            if model.isExecutingControlAction {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("正在应用筛选…")
+                        .font(.caption)
+                        .foregroundStyle(ReadingTheme.secondaryInk)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+            if let err = model.controlActionError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.caption)
+                    Text(err)
+                        .font(.caption)
+                        .lineLimit(2)
+                    Spacer()
+                    Button {
+                        model.controlActionError = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭错误提示")
+                }
+                .foregroundStyle(.red)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+            Rectangle()
+                .fill(ReadingTheme.separator)
+                .frame(height: 0.5)
+        }
+        .background(ReadingTheme.canvas)
+    }
+
+    private var kindTabBar: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(model.kinds) { kind in
+                        let isSelected = model.selectedKind?.id == kind.id
+                        Button {
+                            Task { await model.select(kind: kind) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if kind.isBrowserAction {
+                                    Image(systemName: "safari")
+                                        .font(.caption.weight(.medium))
+                                }
+                                Text(kind.title)
+                                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                    .lineLimit(1)
                             }
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 40)
+                            .foregroundStyle(isSelected ? ReadingTheme.ink : ReadingTheme.secondaryInk)
+                            .overlay(alignment: .bottom) {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(ReadingTheme.prismGradient)
+                                        .frame(height: 2.5)
+                                        .padding(.horizontal, 6)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .accessibilityAddTraits(model.selectedKind?.id == kind.id ? .isSelected : [])
+                        .buttonStyle(.plain)
+                        .id(kind.id)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, showsAllKindsButton ? 56 : 12)
+            }
+            .frame(height: 40)
+            .overlay(alignment: .trailing) {
+                if showsAllKindsButton {
+                    HStack(spacing: 0) {
+                        LinearGradient(
+                            colors: [ReadingTheme.canvas.opacity(0), ReadingTheme.canvas],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 24)
+                        .allowsHitTesting(false)
+
+                        Button {
+                            isShowingKindsSheet = true
+                        } label: {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(ReadingTheme.ink)
+                                .frame(width: 32, height: 32)
+                                .background(ReadingTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(ReadingTheme.separator, lineWidth: 0.6)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 12)
+                        .frame(height: 40)
+                        .background(ReadingTheme.canvas)
+                        .accessibilityLabel("全部分类")
+                        .accessibilityHint("查看并选择全部分类，共\(model.kinds.count)项")
+                        .accessibilityIdentifier("explore.allKinds")
+                    }
                 }
             }
+            .onChange(of: model.selectedKind?.id) { newID in
+                guard let newID else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    proxy.scrollTo(newID, anchor: .center)
+                }
+            }
+            .onAppear {
+                if let currentID = model.selectedKind?.id {
+                    proxy.scrollTo(currentID, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private var filterChipBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterSheetTriggerChip
+                ForEach(model.interactiveControls) { control in
+                    filterControlChip(for: control)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, model.kinds.count > 1 ? 6 : 8)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var filterSheetTriggerChip: some View {
+        let activeCount = model.activeFilterCount
+        let isHighlighted = activeCount > 0
+        return Button {
+            isShowingFiltersSheet = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.caption.weight(.semibold))
+                Text("筛选")
+                    .font(.caption.weight(.semibold))
+                if activeCount > 0 {
+                    Text("\(activeCount)")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(ReadingTheme.onAccent.opacity(0.22), in: Capsule())
+                }
+            }
+            .foregroundStyle(isHighlighted ? ReadingTheme.onAccent : ReadingTheme.ink)
+            .padding(.horizontal, 11)
+            .frame(height: 30)
+            .background(
+                isHighlighted ? ReadingTheme.accentFill : ReadingTheme.surface,
+                in: Capsule()
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        isHighlighted ? ReadingTheme.selectionBorder.opacity(0.5) : ReadingTheme.separator,
+                        lineWidth: 0.65
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("explore.filters")
+        .accessibilityLabel(activeCount > 0 ? "筛选，已修改\(activeCount)项" : "筛选")
+    }
+
+    @ViewBuilder
+    private func filterControlChip(for control: ExploreKind) -> some View {
+        let isModified = model.isModified(control: control)
+        switch control.normalizedType {
+        case "select":
+            let options = control.nonEmptyChars
+            if !options.isEmpty {
+                let current = model.value(for: control)
+                Menu {
+                    Section(model.label(for: control)) {
+                        ForEach(options, id: \.self) { option in
+                            Button {
+                                model.selectOption(option, for: control)
+                            } label: {
+                                if current == option {
+                                    Label(option, systemImage: "checkmark")
+                                } else {
+                                    Text(option)
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(model.compactChipTitle(for: control))
+                            .font(.caption.weight(isModified ? .semibold : .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 148, alignment: .leading)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(isModified ? ReadingTheme.ink.opacity(0.8) : ReadingTheme.secondaryInk)
+                    }
+                    .foregroundStyle(isModified ? ReadingTheme.ink : ReadingTheme.secondaryInk)
+                    .padding(.horizontal, 11)
+                    .frame(height: 30)
+                    .background(
+                        isModified ? ReadingTheme.accentSoft : ReadingTheme.surface,
+                        in: Capsule()
+                    )
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                isModified ? ReadingTheme.selectionBorder.opacity(0.6) : ReadingTheme.separator,
+                                lineWidth: isModified ? 0.9 : 0.65
+                            )
+                    }
+                }
+                .disabled(model.isExecutingControlAction)
+                .accessibilityLabel("\(model.label(for: control))：\(current)")
+            }
+        case "toggle":
+            Button {
+                model.toggleControl(control)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.2.squarepath")
+                        .font(.system(size: 10, weight: .medium))
+                    Text(model.compactChipTitle(for: control))
+                        .font(.caption.weight(isModified ? .semibold : .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 148, alignment: .leading)
+                }
+                .foregroundStyle(isModified ? ReadingTheme.ink : ReadingTheme.secondaryInk)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(
+                    isModified ? ReadingTheme.accentSoft : ReadingTheme.surface,
+                    in: Capsule()
+                )
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            isModified ? ReadingTheme.selectionBorder.opacity(0.6) : ReadingTheme.separator,
+                            lineWidth: isModified ? 0.9 : 0.65
+                        )
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isExecutingControlAction)
+        case "text":
+            Button {
+                isShowingFiltersSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "text.cursor")
+                        .font(.system(size: 10, weight: .medium))
+                    Text(model.compactChipTitle(for: control))
+                        .font(.caption.weight(isModified ? .semibold : .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 140, alignment: .leading)
+                }
+                .foregroundStyle(isModified ? ReadingTheme.ink : ReadingTheme.secondaryInk)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(
+                    isModified ? ReadingTheme.accentSoft : ReadingTheme.surface,
+                    in: Capsule()
+                )
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            isModified ? ReadingTheme.selectionBorder.opacity(0.6) : ReadingTheme.separator,
+                            lineWidth: isModified ? 0.9 : 0.65
+                        )
+                }
+            }
+            .buttonStyle(.plain)
+        default: // button
+            Button {
+                model.tapButtonControl(control)
+            } label: {
+                Text(model.compactChipTitle(for: control))
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 148)
+                    .foregroundStyle(ReadingTheme.ink)
+                    .padding(.horizontal, 11)
+                    .frame(height: 30)
+                    .background(ReadingTheme.accentSoft, in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(ReadingTheme.separator, lineWidth: 0.65)
+                    }
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isExecutingControlAction)
         }
     }
 
@@ -419,7 +747,7 @@ private struct ExploreSourceView: View {
                 NavigationLink {
                     BookDetailView(searchBook: book, source: model.source)
                 } label: {
-                    ExploreBookRow(book: book)
+                    ExploreBookRow(book: book, source: model.source)
                 }
                 .buttonStyle(.plain)
                 .onAppear { model.loadNextPageIfNeeded(current: book) }
@@ -430,10 +758,11 @@ private struct ExploreSourceView: View {
 
 private struct ExploreBookRow: View {
     let book: SearchBook
+    let source: BookSource
 
     var body: some View {
         HStack(alignment: .top, spacing: 13) {
-            BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.coverURL, width: 52, height: 74)
+            BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.coverURL, width: 52, height: 74, source: source)
             VStack(alignment: .leading, spacing: 6) {
                 Text(book.name)
                     .font(.body.weight(.medium))
@@ -466,6 +795,378 @@ private struct ExploreBookRow: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
                 .padding(.leading, 65)
+        }
+    }
+}
+
+private struct ExploreKindsSheet: View {
+    @ObservedObject var model: ExploreSourceViewModel
+    let onSelectKind: (ExploreKind) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private let columns = [
+        GridItem(.adaptive(minimum: 98), spacing: 8)
+    ]
+
+    private var filteredSections: [ExploreKindSection] {
+        model.filteredKindSections(matching: searchText)
+    }
+
+    var body: some View {
+        ReadingNavigationStack {
+            VStack(spacing: 0) {
+                if model.kinds.count > 12 {
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                }
+                ScrollView {
+                    if filteredSections.isEmpty {
+                        ReadingUnavailableView(
+                            "无匹配分类",
+                            systemImage: "magnifyingglass",
+                            description: Text("没有找到包含“\(searchText)”的分类。")
+                        )
+                        .padding(.top, 48)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(filteredSections) { section in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    if let headerTitle = sectionHeaderTitle(for: section) {
+                                        HStack(spacing: 8) {
+                                            Capsule()
+                                                .fill(ReadingTheme.prismVerticalGradient)
+                                                .frame(width: 3, height: 14)
+                                                .accessibilityHidden(true)
+                                            Text(headerTitle)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(ReadingTheme.ink)
+                                            Spacer()
+                                            Text("\(section.kinds.count)")
+                                                .font(.caption)
+                                                .foregroundStyle(ReadingTheme.secondaryInk)
+                                        }
+                                    }
+                                    LazyVGrid(columns: columns, spacing: 8) {
+                                        ForEach(section.kinds) { kind in
+                                            let isSelected = model.selectedKind?.id == kind.id
+                                            Button {
+                                                onSelectKind(kind)
+                                                dismiss()
+                                            } label: {
+                                                HStack(spacing: 4) {
+                                                    if kind.isBrowserAction {
+                                                        Image(systemName: "safari")
+                                                            .font(.caption.weight(.medium))
+                                                    }
+                                                    Text(kind.title)
+                                                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                                        .lineLimit(1)
+                                                        .minimumScaleFactor(0.82)
+                                                }
+                                                .foregroundStyle(isSelected ? ReadingTheme.onAccent : ReadingTheme.ink)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 10)
+                                                .background(
+                                                    isSelected ? ReadingTheme.accentFill : ReadingTheme.surface,
+                                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                )
+                                                .overlay {
+                                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                        .strokeBorder(
+                                                            isSelected ? ReadingTheme.selectionBorder.opacity(0.6) : ReadingTheme.separator,
+                                                            lineWidth: 0.65
+                                                        )
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
+                }
+                .readingScrollDismissesKeyboard()
+            }
+            .background(ReadingTheme.canvas)
+            .navigationTitle("全部分类（\(model.kinds.count)）")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .readingPresentationDetents([.medium, .large])
+        .readingPresentationDragIndicator()
+    }
+
+    private func sectionHeaderTitle(for section: ExploreKindSection) -> String? {
+        if let title = section.title, !title.isEmpty {
+            return title
+        }
+        return filteredSections.count > 1 ? "其他" : nil
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.subheadline)
+                .foregroundStyle(ReadingTheme.secondaryInk)
+                .accessibilityHidden(true)
+            TextField("搜索分类…", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(ReadingTheme.secondaryInk)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(ReadingTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(ReadingTheme.separator, lineWidth: 0.65)
+        }
+    }
+}
+
+private struct ExploreFiltersSheet: View {
+    @ObservedObject var model: ExploreSourceViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var formControls: [ExploreKind] {
+        model.interactiveControls.filter { $0.normalizedType == "select" || $0.normalizedType == "text" }
+    }
+
+    private var actionControls: [ExploreKind] {
+        model.interactiveControls.filter { $0.normalizedType != "select" && $0.normalizedType != "text" }
+    }
+
+    var body: some View {
+        ReadingNavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if model.isExecutingControlAction {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在应用筛选…")
+                                .font(.caption)
+                                .foregroundStyle(ReadingTheme.secondaryInk)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(ReadingTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    if let err = model.controlActionError {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                            Text(err)
+                                .font(.caption)
+                            Spacer()
+                        }
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    if !formControls.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(formControls.enumerated()), id: \.element.id) { index, control in
+                                filterFormRow(for: control)
+                                if index < formControls.count - 1 {
+                                    Rectangle()
+                                        .fill(ReadingTheme.separator)
+                                        .frame(height: 0.5)
+                                        .padding(.leading, 14)
+                                }
+                            }
+                        }
+                        .background(ReadingTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(ReadingTheme.separator, lineWidth: 0.65)
+                        }
+                    }
+
+                    if !actionControls.isEmpty {
+                        VStack(spacing: 10) {
+                            ForEach(actionControls) { control in
+                                actionControlButton(for: control)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .readingScrollDismissesKeyboard()
+            .background(ReadingTheme.canvas)
+            .navigationTitle("筛选条件")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .readingPresentationDetents([.medium, .large])
+        .readingPresentationDragIndicator()
+    }
+
+    @ViewBuilder
+    private func filterFormRow(for control: ExploreKind) -> some View {
+        switch control.normalizedType {
+        case "text":
+            let textBinding = Binding(
+                get: { model.controlValues[control.title] ?? "" },
+                set: { model.updateTextControl(control, text: $0) }
+            )
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.label(for: control))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(ReadingTheme.secondaryInk)
+                HStack(spacing: 8) {
+                    TextField(model.label(for: control), text: textBinding)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit {
+                            Task { await model.runControlAction(control) }
+                        }
+                    if !textBinding.wrappedValue.isEmpty {
+                        Button {
+                            model.updateTextControl(control, text: "")
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(ReadingTheme.secondaryInk)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清除")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(ReadingTheme.groupedCanvas.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        default: // select
+            let options = control.nonEmptyChars
+            let current = model.value(for: control)
+            let isModified = model.isModified(control: control)
+            HStack(spacing: 12) {
+                Text(model.label(for: control))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(ReadingTheme.ink)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                if !options.isEmpty {
+                    Menu {
+                        ForEach(options, id: \.self) { option in
+                            Button {
+                                model.selectOption(option, for: control)
+                            } label: {
+                                if current == option {
+                                    Label(option, systemImage: "checkmark")
+                                } else {
+                                    Text(option)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(current)
+                                .font(.subheadline.weight(isModified ? .medium : .regular))
+                                .foregroundStyle(isModified ? ReadingTheme.ink : ReadingTheme.secondaryInk)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(ReadingTheme.secondaryInk)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            isModified ? ReadingTheme.accentSoft : ReadingTheme.groupedCanvas.opacity(0.7),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                    }
+                    .disabled(model.isExecutingControlAction)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+        }
+    }
+
+    @ViewBuilder
+    private func actionControlButton(for control: ExploreKind) -> some View {
+        switch control.normalizedType {
+        case "toggle":
+            Button {
+                model.toggleControl(control)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.2.squarepath")
+                        .font(.subheadline)
+                    Text(model.compactChipTitle(for: control))
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .padding(.horizontal, 14)
+                .background(ReadingTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(ReadingTheme.separator, lineWidth: 0.65)
+                }
+                .foregroundStyle(ReadingTheme.ink)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isExecutingControlAction)
+        default: // button
+            Button {
+                model.tapButtonControl(control)
+            } label: {
+                Text(model.label(for: control))
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 14)
+                    .background(ReadingTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(ReadingTheme.separator, lineWidth: 0.65)
+                    }
+                    .foregroundStyle(ReadingTheme.ink)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isExecutingControlAction)
         }
     }
 }

@@ -35,6 +35,47 @@ struct RuleSubscriptionRegressionTests {
         #expect(model.pendingIDs.isEmpty)
         #expect(await transport.requestCount() == 1)
     }
+
+    @Test func rssRuleSubscriptionAutoUpdatesSilentlyAndMarksPending() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try LegadoDatabase(url: directory.appendingPathComponent("rss-sub.sqlite3"))
+        let repository = SQLiteConfigurationRepository(database: database)
+        var silent = RuleSub(id: 10, name: "RSS静默", url: "https://subscriptions.test/rss-silent")
+        silent.type = 1
+        silent.autoUpdate = true
+        silent.silentUpdate = true
+        silent.update = 0
+        var manual = RuleSub(id: 11, name: "RSS提示", url: "https://subscriptions.test/rss-manual")
+        manual.type = 1
+        manual.autoUpdate = true
+        manual.silentUpdate = false
+        manual.update = 0
+        try await repository.saveRuleSubs([silent, manual])
+
+        let transport = StaticSubscriptionTransport(payloads: [
+            "https://subscriptions.test/rss-silent": #"[{"sourceUrl":"https://feed.one","sourceName":"源一","lastUpdateTime":200}]"#,
+            "https://subscriptions.test/rss-manual": #"[{"sourceUrl":"https://feed.two","sourceName":"源二","lastUpdateTime":300}]"#
+        ])
+        let model = RuleSubscriptionModel(repository: repository, transport: transport)
+        let sources = SourceLibraryModel.demo(sources: [])
+        let rss = RSSLibraryModel(database: database)
+        let rules = ReplaceRuleLibraryModel.demo()
+        await model.load()
+        await model.checkAutomaticUpdates(bookSources: sources, rssSources: rss, replaceRules: rules)
+
+        #expect(rss.sources.map(\.sourceUrl) == ["https://feed.one"])
+        #expect(model.pendingIDs == [11])
+    }
+}
+
+private struct StaticSubscriptionTransport: HTTPTransport {
+    let payloads: [String: String]
+    func data(for request: URLRequest) async throws -> HTTPResponse {
+        let url = request.url!
+        let text = payloads[url.absoluteString] ?? "[]"
+        return .init(data: Data(text.utf8), statusCode: 200, headers: [:], finalURL: url)
+    }
 }
 
 private actor PausedSubscriptionTransport: HTTPTransport {

@@ -12,15 +12,30 @@ struct SourceManagementView: View {
     @State private var showsTextImporter = false
     @State private var showsGroupManager = false
     @State private var showsBatchGroups = false
+    private enum SourceStatusFilter: String, CaseIterable, Identifiable {
+        case all = "全部状态"
+        case enabled = "已启用"
+        case disabled = "已停用"
+        case exploreEnabled = "启用发现"
+        case exploreDisabled = "停用发现"
+        case needsLogin = "需登录"
+        case invalidTagged = "校验异常"
+        var id: String { rawValue }
+    }
+
     @State private var selectedGroup: String?
+    @State private var statusFilter: SourceStatusFilter = .all
     @State private var searchText = ""
     @State private var isSelecting = false
     @State private var selectedSourceIDs = Set<String>()
     @State private var confirmsBatchDelete = false
+    @State private var exportedFileURL: URL?
+    @State private var showsShareSheet = false
     @AppStorage("bookSourceSort") private var sortMode = "manual"
     @AppStorage("bookSourceSortDescending") private var sortDescending = false
 
     private var filteredSources: [BookSource] {
+        let invalidSet = Set(BookSourceCheckService.invalidGroupTags)
         let filtered = library.sources.filter { source in
             let matchesGroup: Bool
             if let selectedGroup {
@@ -28,8 +43,18 @@ struct SourceManagementView: View {
             } else {
                 matchesGroup = true
             }
+            let matchesStatus: Bool
+            switch statusFilter {
+            case .all: matchesStatus = true
+            case .enabled: matchesStatus = source.enabled
+            case .disabled: matchesStatus = !source.enabled
+            case .exploreEnabled: matchesStatus = source.enabledExplore && !(source.exploreUrl?.isEmpty ?? true)
+            case .exploreDisabled: matchesStatus = !source.enabledExplore
+            case .needsLogin: matchesStatus = !(source.loginUrl?.isEmpty ?? true) || !(source.loginUi?.isEmpty ?? true)
+            case .invalidTagged: matchesStatus = source.groups.contains(where: { invalidSet.contains($0) })
+            }
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return matchesGroup && (query.isEmpty
+            return matchesGroup && matchesStatus && (query.isEmpty
                 || source.bookSourceName.localizedCaseInsensitiveContains(query)
                 || source.bookSourceUrl.localizedCaseInsensitiveContains(query)
                 || source.groups.contains(where: { $0.localizedCaseInsensitiveContains(query) }))
@@ -93,6 +118,11 @@ struct SourceManagementView: View {
                                 Text(group).tag(String?.some(group))
                             }
                         }
+                        Picker("筛选", selection: $statusFilter) {
+                            ForEach(SourceStatusFilter.allCases) { item in
+                                Text(item.rawValue).tag(item)
+                            }
+                        }
                     }
                     Section {
                         ForEach(filteredSources) { source in
@@ -122,9 +152,23 @@ struct SourceManagementView: View {
                                     } label: {
                                         Label("搜索", systemImage: "magnifyingglass")
                                     }
+                                    Button("置顶", systemImage: "arrow.up.to.line") {
+                                        Task { await library.moveToTop(sourceIDs: [source.id]) }
+                                    }
+                                    Button("置底", systemImage: "arrow.down.to.line") {
+                                        Task { await library.moveToBottom(sourceIDs: [source.id]) }
+                                    }
                                     Button(source.enabledExplore ? "停用发现" : "启用发现", systemImage: "safari") {
                                         Task { await library.setExploreEnabled(!source.enabledExplore, for: source.id) }
                                     }
+                                    Divider()
+                                    Button("复制 JSON", systemImage: "doc.on.doc") {
+                                        copySourcesJSON(ids: [source.id])
+                                    }
+                                    Button("导出 JSON 文件", systemImage: "square.and.arrow.up") {
+                                        exportSources(ids: [source.id], filename: "\(source.bookSourceName).json")
+                                    }
+                                    Divider()
                                     Button("删除", systemImage: "trash", role: .destructive) {
                                         Task { await library.remove(sourceIDs: [source.id]) }
                                     }
@@ -170,9 +214,14 @@ struct SourceManagementView: View {
                     NavigationLink {
                         SourceBatchTestView()
                     } label: {
-                        Label("测试书源", systemImage: "checkmark.circle.badge.questionmark")
+                        Label("校验书源", systemImage: "checkmark.circle.badge.questionmark")
                     }
                     Button("管理分组", systemImage: "folder.badge.gearshape") { showsGroupManager = true }
+                    Divider()
+                    Button("导出全部书源", systemImage: "square.and.arrow.up") {
+                        exportSources(ids: nil, filename: "legado-bookSources.json")
+                    }
+                    .disabled(library.sources.isEmpty)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -197,21 +246,46 @@ struct SourceManagementView: View {
                         if selectedSourceIDs.count == filteredSources.count { selectedSourceIDs.removeAll() }
                         else { selectedSourceIDs = Set(filteredSources.map(\.id)) }
                     }
+                    Button("反选") {
+                        let visible = Set(filteredSources.map(\.id))
+                        selectedSourceIDs = visible.subtracting(selectedSourceIDs)
+                    }
                     Spacer()
-                    Button("分组", systemImage: "folder") { showsBatchGroups = true }
-                        .disabled(selectedSourceIDs.isEmpty)
-                    Button("启用", systemImage: "checkmark.circle") {
+                    Button("启用") {
                         Task { await library.setEnabled(true, for: selectedSourceIDs) }
                     }
                     .disabled(selectedSourceIDs.isEmpty)
-                    Button("停用", systemImage: "pause.circle") {
+                    Button("停用") {
                         Task { await library.setEnabled(false, for: selectedSourceIDs) }
                     }
                     .disabled(selectedSourceIDs.isEmpty)
-                    Button("删除", systemImage: "trash", role: .destructive) { confirmsBatchDelete = true }
-                        .disabled(selectedSourceIDs.isEmpty)
+                    Menu("更多") {
+                        Button("修改分组", systemImage: "folder") { showsBatchGroups = true }
+                        Button("启用发现", systemImage: "safari") {
+                            Task { await library.setExploreEnabled(true, for: selectedSourceIDs) }
+                        }
+                        Button("停用发现", systemImage: "safari.fill") {
+                            Task { await library.setExploreEnabled(false, for: selectedSourceIDs) }
+                        }
+                        Divider()
+                        Button("置顶所选", systemImage: "arrow.up.to.line") {
+                            Task { await library.moveToTop(sourceIDs: selectedSourceIDs) }
+                        }
+                        Button("置底所选", systemImage: "arrow.down.to.line") {
+                            Task { await library.moveToBottom(sourceIDs: selectedSourceIDs) }
+                        }
+                        Divider()
+                        Button("复制所选 JSON", systemImage: "doc.on.doc") {
+                            copySourcesJSON(ids: selectedSourceIDs)
+                        }
+                        Button("导出所选 JSON", systemImage: "square.and.arrow.up") {
+                            exportSources(ids: selectedSourceIDs, filename: "selected-bookSources.json")
+                        }
+                        Divider()
+                        Button("删除所选", systemImage: "trash", role: .destructive) { confirmsBatchDelete = true }
+                    }
+                    .disabled(selectedSourceIDs.isEmpty)
                 }
-                .labelStyle(.titleOnly)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 18).padding(.vertical, 12)
                 .background(.ultraThinMaterial)
@@ -241,6 +315,11 @@ struct SourceManagementView: View {
         .sheet(isPresented: $showsBatchGroups) {
             SourceBatchGroupView(sourceIDs: selectedSourceIDs).environmentObject(library)
         }
+        .sheet(isPresented: $showsShareSheet) {
+            if let exportedFileURL {
+                SourceShareActivityView(items: [exportedFileURL])
+            }
+        }
         .sheet(isPresented: $showsImporter, onDismiss: {
             importPickerHasDismissed = true
             previewPickedFilesWhenReady()
@@ -269,6 +348,36 @@ struct SourceManagementView: View {
         pickedImportFiles = []
         Task { await library.previewPickedFiles(files) }
     }
+
+    private func copySourcesJSON(ids: Set<String>?) {
+        do {
+            let data = try library.exportJSON(sourceIDs: ids)
+            UIPasteboard.general.string = String(decoding: data, as: UTF8.self)
+            let count = ids?.count ?? library.sources.count
+            library.notice = .init(kind: .success, title: "已复制 \(count) 个书源 JSON", detail: "可直接粘贴分享或备份")
+        } catch {
+            library.notice = .init(kind: .error, title: "导出失败", detail: error.localizedDescription)
+        }
+    }
+
+    private func exportSources(ids: Set<String>?, filename: String) {
+        do {
+            exportedFileURL = try library.writeExportFile(sourceIDs: ids, filename: filename)
+            showsShareSheet = true
+        } catch {
+            library.notice = .init(kind: .error, title: "导出失败", detail: error.localizedDescription)
+        }
+    }
+}
+
+private struct SourceShareActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 private struct SourceFileImportPicker: UIViewControllerRepresentable {

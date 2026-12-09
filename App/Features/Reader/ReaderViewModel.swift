@@ -98,13 +98,16 @@ final class ReaderViewModel: ObservableObject {
         }
     }
     @Published private(set) var imageBlocks: [ChapterContentBlock] = []
+    @Published private(set) var effectiveReplaceRuleIDs: [Int64] = []
+    @Published private(set) var chineseConvertMode: ChineseConvertMode =
+        ChineseConvertMode(rawValue: UserDefaults.standard.integer(forKey: "chineseConverterType")) ?? .off
     /// Pure image / comic chapters use ReaderComicView. Text chapters with inline SVG
     /// or interactive comment cards (e.g. paragraph/chapter reviews) stay in the text reader.
     var hasImageContent: Bool {
         guard imageBlocks.contains(where: { if case .image = $0.content { return true }; return false }) else {
             return false
         }
-        if source?.bookSourceType == 2 { return true }
+        if source?.bookSourceType == 2 || book.type == 2 { return true }
         var hasText = false
         var hasInlineOrInteractiveCard = false
         for block in imageBlocks {
@@ -375,6 +378,7 @@ final class ReaderViewModel: ObservableObject {
     var hasPreviousWindow: Bool { previousLoadedIndex != nil }
     var hasContinuationWindow: Bool { continuationLoadedIndex != nil }
     var canEditContent: Bool { source != nil }
+    var activeSource: BookSource? { source }
     var usesReplaceRules: Bool { book.readConfig?.useReplaceRule ?? true }
     var usesParagraphResegmentation: Bool { book.readConfig?.reSegment ?? false }
     var currentChapterError: String? {
@@ -433,8 +437,9 @@ final class ReaderViewModel: ObservableObject {
         guard let cached = await contentCoordinator.cachedContent(book: book, chapter: chapter, source: source),
               !Task.isCancelled else { return }
         let rulesAtOpen = readingRules
-        let processed = await Self.process(cached.report, book: book, chapter: chapter, rules: rulesAtOpen)
-        guard !Task.isCancelled, rulesAtOpen == readingRules, let stamp = cached.stamp, chapterCache.isCurrent(stamp) else { return }
+        let modeAtOpen = chineseConvertMode
+        let processed = await Self.process(cached.report, book: book, chapter: chapter, rules: rulesAtOpen, chineseConvertMode: modeAtOpen)
+        guard !Task.isCancelled, rulesAtOpen == readingRules, modeAtOpen == chineseConvertMode, let stamp = cached.stamp, chapterCache.isCurrent(stamp) else { return }
         display(processed, diagnostics: cached.report.diagnostics, cached: true)
         initialContentStamp = stamp
         rememberPrepared(processed, chapter: chapter, stamp: stamp)
@@ -459,6 +464,7 @@ final class ReaderViewModel: ObservableObject {
         loadedFromCache = cached
         title = processed.title
         content = processed.content
+        effectiveReplaceRuleIDs = processed.effectiveRuleIDs
         diagnostics = sourceDiagnostics + processed.diagnostics
         hasLoadedCurrentChapter = true
     }
@@ -547,7 +553,7 @@ final class ReaderViewModel: ObservableObject {
             }
         }
         guard requestedGeneration == chapterLoadGeneration, !Task.isCancelled else { return }
-        let processed = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : [])
+        let processed = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : [], chineseConvertMode: chineseConvertMode)
         guard requestedGeneration == chapterLoadGeneration, !Task.isCancelled else { return }
         display(processed, diagnostics: report.diagnostics, cached: fromCache)
         if let stamp, report.diagnostics.isEmpty { rememberPrepared(processed, chapter: chapter, stamp: stamp) }
@@ -556,11 +562,22 @@ final class ReaderViewModel: ObservableObject {
         }
     }
 
-    private nonisolated static func process(_ report: ChapterContentReport, book: Book, chapter: BookChapter,
-                                            rules: [ReplaceRule]) async -> ContentProcessingReport {
+    private nonisolated static func process(
+        _ report: ChapterContentReport,
+        book: Book,
+        chapter: BookChapter,
+        rules: [ReplaceRule],
+        chineseConvertMode: ChineseConvertMode = .off
+    ) async -> ContentProcessingReport {
         var chapter = chapter
         if let title = report.title { chapter.title = title }
-        return ContentSanitizer().process(book: book, chapter: chapter, content: report.content, rules: rules)
+        return ContentSanitizer().process(
+            book: book,
+            chapter: chapter,
+            content: report.content,
+            rules: rules,
+            chineseConvertMode: chineseConvertMode
+        )
     }
 
     func prepareAdjacentWindows() {
@@ -642,7 +659,7 @@ final class ReaderViewModel: ObservableObject {
                 return (chapter.title, "", error.localizedDescription)
             }
         }
-        let processed = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : [])
+        let processed = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : [], chineseConvertMode: chineseConvertMode)
         let error = (report.diagnostics + processed.diagnostics).first(where: { $0.severity == .error })?.message
             ?? (processed.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && source != nil && !chapter.isVolume
                 ? "当前书源没有返回正文。" : nil)
@@ -678,7 +695,7 @@ final class ReaderViewModel: ObservableObject {
                 return nil
             }
         }
-        let value = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : []).content
+        let value = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : [], chineseConvertMode: chineseConvertMode).content
         return value.isEmpty ? nil : value
     }
 
@@ -698,6 +715,12 @@ final class ReaderViewModel: ObservableObject {
         book.readConfig = config
         invalidateProcessedContent(position: position)
         return book
+    }
+
+    func setChineseConvertMode(_ mode: ChineseConvertMode, position: Int? = nil) {
+        guard chineseConvertMode != mode else { return }
+        chineseConvertMode = mode
+        invalidateProcessedContent(position: position)
     }
 
     private func invalidateProcessedContent(position: Int?) {
@@ -935,11 +958,11 @@ final class ReaderViewModel: ObservableObject {
         previousPreparation?.cancel()
         if let source, canReuseProcessedContent, let previous = navigationIndex(direction: -1).map({ chapters[$0] }),
            preparedContent(for: previous) == nil {
-            previousPreparation = Task(priority: .utility) { [weak self, book, contentCoordinator, readingRules] in
+            previousPreparation = Task(priority: .utility) { [weak self, book, contentCoordinator, readingRules, chineseConvertMode] in
                 guard !Task.isCancelled, let result = await contentCoordinator.cachedContent(book: book, chapter: previous, source: source),
                       let stamp = result.stamp, !Task.isCancelled else { return }
-                let processed = await Self.process(result.report, book: book, chapter: previous, rules: readingRules)
-                guard let self, self.readingRules == readingRules else { return }
+                let processed = await Self.process(result.report, book: book, chapter: previous, rules: readingRules, chineseConvertMode: chineseConvertMode)
+                guard let self, self.readingRules == readingRules, self.chineseConvertMode == chineseConvertMode else { return }
                 self.rememberPrepared(processed, chapter: previous, stamp: stamp)
             }
         }
@@ -956,7 +979,9 @@ final class ReaderViewModel: ObservableObject {
                 // Script replacements can depend on the time or other mutable book state.
                 guard let stamp = result.stamp, !result.report.content.isEmpty, result.report.diagnostics.isEmpty,
                       !readingRules.contains(where: { $0.isEnabled && $0.replacement.hasPrefix("@js:") }) else { continue }
-                let processed = await Self.process(result.report, book: book, chapter: job.chapter, rules: readingRules)
+                let mode = await self.chineseConvertMode
+                let processed = await Self.process(result.report, book: book, chapter: job.chapter, rules: readingRules, chineseConvertMode: mode)
+                guard await self.chineseConvertMode == mode else { continue }
                 await self.rememberPrepared(processed, chapter: job.chapter, stamp: stamp)
             }
         }

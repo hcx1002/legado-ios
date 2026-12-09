@@ -7,6 +7,8 @@ struct BookDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var model: BookDetailViewModel
     @State private var showsSourceSwitch = false
+    @State private var showsBookEditor = false
+    @State private var showsChangeCover = false
     @State private var showsRemoveConfirmation = false
     @State private var showsTableOfContents = false
     @State private var warmedReader: ReaderViewModel?
@@ -29,7 +31,7 @@ struct BookDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 hero
-                if let intro = MetadataTextSanitizer().clean(model.book.intro), !intro.isEmpty {
+                if let intro = MetadataTextSanitizer().clean(model.book.customIntro ?? model.book.intro), !intro.isEmpty {
                     ReadingSoftCard {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
@@ -68,6 +70,9 @@ struct BookDetailView: View {
                 Menu {
                     Button("换源", systemImage: "arrow.triangle.2.circlepath") { showsSourceSwitch = true }
                         .disabled(sourceLibrary.sources.filter(\.enabled).count < 2)
+                    Button("编辑书籍信息", systemImage: "pencil") { showsBookEditor = true }
+                    Button("更换封面", systemImage: "photo") { showsChangeCover = true }
+                        .disabled(sourceLibrary.sources.filter(\.enabled).isEmpty)
                     Button("允许更新", systemImage: model.book.canUpdate ? "checkmark" : "circle") {
                         model.toggleCanUpdate()
                         Task { await saveCurrentBook() }
@@ -152,6 +157,22 @@ struct BookDetailView: View {
         )) {
             if let openedReader { ReaderView(prepared: openedReader) }
         }
+        .sheet(isPresented: $showsBookEditor) {
+            BookInfoEditView(book: model.book) { updated in
+                model.applyEditedBook(updated)
+                if library.contains(updated) {
+                    _ = await library.addOrUpdate(updated)
+                }
+            }
+        }
+        .sheet(isPresented: $showsChangeCover) {
+            ChangeCoverView(book: model.book, sources: sourceLibrary.sources) { coverURL in
+                model.setCustomCover(coverURL)
+                if library.contains(model.book) {
+                    Task { _ = await library.addOrUpdate(model.book) }
+                }
+            }
+        }
         .sheet(isPresented: $showsSourceSwitch) {
             ReadingNavigationStack {
                 SourceSwitchView(book: model.book, sources: sourceLibrary.sources) { report, source in
@@ -201,9 +222,10 @@ struct BookDetailView: View {
                     BookCoverArtwork(
                         title: model.book.name,
                         author: model.book.author,
-                        remoteURL: model.book.coverUrl,
+                        remoteURL: model.book.customCoverUrl ?? model.book.coverUrl,
                         width: 90,
-                        height: 128
+                        height: 128,
+                        source: model.source
                     )
                     VStack(alignment: .leading, spacing: 8) {
                         Text(model.book.name)

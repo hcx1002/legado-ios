@@ -23,9 +23,14 @@ let package = Package(
                 .product(name: "Kanna", package: "Kanna"),
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ],
+            resources: [
+                .copy("Resources/web-reader.html")
+            ],
             linkerSettings: [
                 .linkedFramework("JavaScriptCore"),
                 .linkedFramework("CryptoKit"),
+                .linkedFramework("PDFKit"),
+                .linkedFramework("Network"),
                 .linkedLibrary("sqlite3")
             ]
         ),
@@ -43,10 +48,11 @@ let package = Package(
                 "Activity/CacheManagementView.swift", "Activity/FileManagementView.swift", "Activity/ReadingHistoryView.swift", "Activity/ReadingStatisticsView.swift",
                 "RSS/RSSAddBookView.swift", "RSS/RSSSourceDebugView.swift", "RSS/RSSSourceEditorView.swift", "RSS/RSSViews.swift", "RSS/RSSWebReaderView.swift",
                 "Sources/SourceManagementView.swift", "Sources/SourceDebugView.swift", "Sources/SourceLoginView.swift", "Sources/SourceEditorView.swift",
-                "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/Editor",
-                "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift",
+                "Rules/ReplaceRuleManagementView.swift", "Rules/ReplaceRuleEditorView.swift", "Rules/RuleSubscriptionView.swift", "Rules/TxtTocRuleManagementView.swift", "Rules/DictRuleManagementView.swift", "Rules/Editor",
+                "Books/BookDetailView.swift", "Books/LocalBookDetailView.swift", "Books/SourceSwitchView.swift", "Books/BookManagementExtrasView.swift",
+                "Sync/BackupSyncView.swift", "Sync/WebServiceView.swift",
                 "Reader/ReaderAppearance.swift", "Reader/ReaderSpeechController.swift", "Reader/ReaderSupport.swift",
-                "Reader/ReaderComicView.swift", "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
+                "Reader/ReaderComicView.swift", "Reader/EPUBReaderView.swift", "Reader/EPUBIllustrationsView.swift", "Reader/PDFReaderView.swift", "Reader/AudioBookPlayerView.swift", "Reader/ReaderTextView.swift", "Reader/ReaderScrollView.swift", "Reader/ReaderView.swift"
             ],
             sources: [
                 "Activity/ReadingActivityModel.swift", "RSS/RSSLibraryModel.swift",
@@ -54,7 +60,8 @@ let package = Package(
                 "Rules/RuleSubscriptionModel.swift",
                 "Sources/SourceLibraryModel.swift", "Rules/ReplaceRuleLibraryModel.swift", "Search/SearchViewModel.swift",
                 "Books/BookLibraryModel.swift", "Books/BookDetailViewModel.swift",
-                "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift"
+                "Books/BookshelfReadViewModel.swift", "Reader/ReaderViewModel.swift",
+                "Sync/WebDAVSyncModel.swift"
             ]
         ),
         .testTarget(

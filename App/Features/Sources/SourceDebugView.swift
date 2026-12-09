@@ -136,7 +136,7 @@ private final class SourceBatchTestModel: ObservableObject {
     enum Status: Equatable {
         case waiting
         case testing
-        case passed(Int)
+        case passed(String)
         case failed(String)
     }
 
@@ -145,6 +145,7 @@ private final class SourceBatchTestModel: ObservableObject {
     @Published private(set) var totalCount = 0
     @Published private(set) var isTesting = false
     @Published var selectedFailedIDs = Set<String>()
+    @Published private(set) var resultsByID: [String: BookSourceCheckResult] = [:]
 
     var failedCount: Int {
         statuses.values.reduce(into: 0) { count, status in
@@ -152,43 +153,49 @@ private final class SourceBatchTestModel: ObservableObject {
         }
     }
 
-    private let service: BookSearchService
+    var passedCount: Int {
+        statuses.values.reduce(into: 0) { count, status in
+            if case .passed = status { count += 1 }
+        }
+    }
+
+    private let checkService: BookSourceCheckService
     private var task: Task<Void, Never>?
 
-    init(service: BookSearchService = .init()) {
-        self.service = service
+    init(checkService: BookSourceCheckService = .init()) {
+        self.checkService = checkService
     }
 
     deinit { task?.cancel() }
 
-    func start(sources: [BookSource], keyword: String) {
+    func start(
+        sources: [BookSource],
+        options: BookSourceCheckOptions,
+        onComplete: (@MainActor ([BookSourceCheckResult]) -> Void)? = nil
+    ) {
         stop()
-        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, !sources.isEmpty else { return }
+        guard !sources.isEmpty else { return }
         statuses = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, .waiting) })
+        resultsByID = [:]
         selectedFailedIDs = []
         completedCount = 0
         totalCount = sources.count
         isTesting = true
 
-        task = Task { [service] in
-            for source in sources.prefix(16) { statuses[source.id] = .testing }
-            var startedCount = min(16, sources.count)
-            for await outcome in service.searchOutcomes(
-                keyword: keyword,
-                sources: sources,
-                maximumConcurrentSources: ApplicationSettingsStore.shared.settings.concurrentSources,
-                includeDisabled: true
-            ) {
+        task = Task { [checkService] in
+            for source in sources.prefix(options.maxConcurrent) { statuses[source.id] = .testing }
+            var startedCount = min(options.maxConcurrent, sources.count)
+            var collected: [BookSourceCheckResult] = []
+            for await result in checkService.checkAll(sources: sources, options: options) {
                 guard !Task.isCancelled else { return }
                 completedCount += 1
-                if outcome.books.isEmpty {
-                    let message = outcome.diagnostics.first(where: { $0.severity == .error })?.message
-                        ?? "没有搜索到结果"
-                    statuses[outcome.sourceID] = .failed(message)
-                    selectedFailedIDs.insert(outcome.sourceID)
+                resultsByID[result.sourceID] = result
+                collected.append(result)
+                if result.passed {
+                    statuses[result.sourceID] = .passed(result.summary)
                 } else {
-                    statuses[outcome.sourceID] = .passed(outcome.books.count)
+                    statuses[result.sourceID] = .failed(result.summary)
+                    selectedFailedIDs.insert(result.sourceID)
                 }
                 if startedCount < sources.count {
                     statuses[sources[startedCount].id] = .testing
@@ -198,6 +205,7 @@ private final class SourceBatchTestModel: ObservableObject {
             guard !Task.isCancelled else { return }
             isTesting = false
             task = nil
+            onComplete?(collected)
         }
     }
 
@@ -225,9 +233,17 @@ struct SourceBatchTestView: View {
     @EnvironmentObject private var library: SourceLibraryModel
     @StateObject private var model = SourceBatchTestModel()
     @AppStorage("sourceTestKeyword") private var keyword = "我的"
+    @AppStorage("checkSourceSearch") private var checkSearch = true
+    @AppStorage("checkSourceExplore") private var checkExplore = false
+    @AppStorage("checkSourceInfo") private var checkInfo = true
+    @AppStorage("checkSourceToc") private var checkToc = true
+    @AppStorage("checkSourceContent") private var checkContent = true
+    @AppStorage("checkSourceAutoTag") private var autoWriteTags = true
+    @AppStorage("checkSourceTimeout") private var timeoutSeconds = 30
     @State private var includesDisabled = false
     @State private var onlyShowsFailed = false
     @State private var cleanupAction: CleanupAction?
+    @State private var savedNotice: String?
 
     private var testedSources: [BookSource] {
         includesDisabled ? library.sources : library.sources.filter(\.enabled)
@@ -243,14 +259,27 @@ struct SourceBatchTestView: View {
 
     var body: some View {
         List {
-            Section {
-                TextField("校验搜索词", text: $keyword)
+            Section("校验配置") {
+                TextField("默认校验搜索词（单源优先用 checkKeyWord）", text: $keyword)
                     .textInputAutocapitalization(.never)
-                Toggle("包含已停用书源", isOn: $includesDisabled)
+                Toggle("校验搜索", isOn: $checkSearch).disabled(model.isTesting)
+                Toggle("校验发现", isOn: $checkExplore).disabled(model.isTesting)
+                Toggle("校验详情", isOn: $checkInfo).disabled(model.isTesting)
+                Toggle("校验目录", isOn: $checkToc).disabled(model.isTesting)
+                Toggle("校验正文", isOn: $checkContent).disabled(model.isTesting)
+                Stepper("单源超时：\(timeoutSeconds) 秒", value: $timeoutSeconds, in: 10...90, step: 5)
                     .disabled(model.isTesting)
+                Toggle("自动写回失效分组与响应耗时", isOn: $autoWriteTags).disabled(model.isTesting)
+                Toggle("包含已停用书源", isOn: $includesDisabled).disabled(model.isTesting)
                 Toggle("只看失败", isOn: $onlyShowsFailed)
-            } footer: {
-                Text("快速测试以搜索是否能返回结果为准。部分正常书源可能不收录当前关键词，删除前请复核或更换关键词重测。")
+            }
+
+            if let savedNotice {
+                Section {
+                    Label(savedNotice, systemImage: "checkmark.seal.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
             }
 
             if model.totalCount > 0 {
@@ -259,14 +288,14 @@ struct SourceBatchTestView: View {
                     HStack {
                         Text("已完成 \(model.completedCount)/\(model.totalCount)")
                         Spacer()
-                        Text("失败 \(model.failedCount) · 已选 \(model.selectedFailedIDs.count)")
-                            .foregroundStyle(model.failedCount == 0 ? Color.secondary : Color.red)
+                        Text("通过 \(model.passedCount) · 失败 \(model.failedCount)")
+                            .foregroundStyle(model.failedCount == 0 ? Color.green : Color.red)
                     }
                     .font(.subheadline.monospacedDigit())
                 }
             }
 
-            Section("书源") {
+            Section("书源（\(visibleSources.count)）") {
                 ForEach(visibleSources) { source in
                     SourceBatchTestRow(
                         source: source,
@@ -277,7 +306,7 @@ struct SourceBatchTestView: View {
                 }
             }
         }
-        .navigationTitle("书源测试")
+        .navigationTitle("书源校验")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -285,18 +314,47 @@ struct SourceBatchTestView: View {
                     Button("停止", systemImage: "stop.fill") { model.stop() }
                 } else {
                     Button("开始", systemImage: "play.fill") {
-                        model.start(sources: testedSources, keyword: keyword)
+                        savedNotice = nil
+                        let options = BookSourceCheckOptions(
+                            keyword: keyword,
+                            timeoutSeconds: TimeInterval(timeoutSeconds),
+                            checkSearch: checkSearch,
+                            checkExplore: checkExplore,
+                            checkInfo: checkInfo,
+                            checkToc: checkToc,
+                            checkContent: checkContent,
+                            maxConcurrent: min(ApplicationSettingsStore.shared.settings.concurrentSources, 8)
+                        )
+                        model.start(sources: testedSources, options: options) { results in
+                            if autoWriteTags, !results.isEmpty {
+                                Task {
+                                    await library.applyCheckResults(results)
+                                    savedNotice = "已自动更新 \(results.count) 个书源的失效分组与响应耗时"
+                                }
+                            }
+                        }
                     }
-                    .disabled(testedSources.isEmpty || keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(testedSources.isEmpty || (!checkSearch && !checkExplore))
                 }
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if !model.isTesting, !model.selectedFailedIDs.isEmpty {
-                HStack {
-                    Button("停用所选", systemImage: "pause.circle") { cleanupAction = .disable }
-                    Spacer()
-                    Button("删除所选", systemImage: "trash", role: .destructive) { cleanupAction = .delete }
+            if !model.isTesting, (!model.selectedFailedIDs.isEmpty || !model.resultsByID.isEmpty) {
+                HStack(spacing: 12) {
+                    if !autoWriteTags, !model.resultsByID.isEmpty {
+                        Button("写回分组", systemImage: "tag") {
+                            let results = Array(model.resultsByID.values)
+                            Task {
+                                await library.applyCheckResults(results)
+                                savedNotice = "已更新 \(results.count) 个书源的失效分组与响应耗时"
+                            }
+                        }
+                    }
+                    if !model.selectedFailedIDs.isEmpty {
+                        Button("停用所选", systemImage: "pause.circle") { cleanupAction = .disable }
+                        Spacer()
+                        Button("删除所选", systemImage: "trash", role: .destructive) { cleanupAction = .delete }
+                    }
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 18).padding(.vertical, 12)
@@ -306,7 +364,7 @@ struct SourceBatchTestView: View {
         .alert(item: $cleanupAction) { action in
             Alert(
                 title: Text(action == .delete ? "删除失败书源？" : "停用失败书源？"),
-                message: Text("将处理已勾选的 \(model.selectedFailedIDs.count) 个书源。搜索不到当前关键词不一定代表书源永久失效。"),
+                message: Text("将处理已勾选的 \(model.selectedFailedIDs.count) 个书源。部分书源可能因临时限流或关键词未收录失败，建议删除前核对分组标签。"),
                 primaryButton: .destructive(Text(action == .delete ? "删除" : "停用")) {
                     let ids = model.selectedFailedIDs
                     Task {
@@ -349,9 +407,9 @@ private struct SourceBatchTestRow: View {
 
     private var detail: String {
         switch status {
-        case .waiting: "等待测试"
-        case .testing: "正在测试…"
-        case .passed(let count): "通过，搜索到 \(count) 条结果"
+        case .waiting: "等待校验"
+        case .testing: "正在校验…"
+        case .passed(let summary): summary
         case .failed(let message): message
         }
     }

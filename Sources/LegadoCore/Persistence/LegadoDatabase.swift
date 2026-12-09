@@ -318,6 +318,29 @@ public actor LegadoDatabase {
 
     public func deleteAllSearchKeywords() throws { try Self.execute(handle, "DELETE FROM search_keywords") }
 
+    public func upsertSearchKeywords(_ values: [SearchKeyword]) throws {
+        guard !values.isEmpty else { return }
+        try transaction {
+            let statement = try prepare("""
+                INSERT INTO search_keywords(word, usage, last_use_time) VALUES(?, ?, ?)
+                ON CONFLICT(word) DO UPDATE SET
+                    usage = MAX(search_keywords.usage, excluded.usage),
+                    last_use_time = MAX(search_keywords.last_use_time, excluded.last_use_time)
+                """)
+            defer { sqlite3_finalize(statement) }
+            for item in values {
+                let word = item.word.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !word.isEmpty else { continue }
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+                try bind(word, to: statement, at: 1)
+                sqlite3_bind_int64(statement, 2, Int64(max(item.usage, 1)))
+                sqlite3_bind_int64(statement, 3, item.lastUseTime)
+                try stepDone(statement)
+            }
+        }
+    }
+
     public func importLegacySearchKeywords(_ words: [String]) throws {
         guard try count("search_keywords") == 0, !words.isEmpty else { return }
         let now: Int64 = 0
@@ -558,6 +581,40 @@ public actor LegadoDatabase {
 
     public func loadServers() throws -> [Server] {
         try load("SELECT payload FROM servers ORDER BY sort_number, id", as: Server.self)
+    }
+
+    public func loadDictRules() throws -> [DictRule] {
+        try load("SELECT payload FROM dictRules ORDER BY sort_number, name", as: DictRule.self)
+    }
+
+    public func loadDictRules(initialDefaults: [DictRule]) throws -> [DictRule] {
+        let stored = try loadDictRules()
+        let initialized = try Self.scalarInt32(handle, "SELECT COUNT(*) FROM legacy_imports WHERE key = 'dictRules.defaults'") > 0
+        if stored.isEmpty, !initialized, !initialDefaults.isEmpty {
+            try replaceDictRules(initialDefaults)
+            return try loadDictRules()
+        }
+        return stored
+    }
+
+    public func replaceDictRules(_ values: [DictRule]) throws {
+        try transaction {
+            try Self.execute(handle, "DELETE FROM dictRules")
+            let statement = try prepare("INSERT OR REPLACE INTO dictRules(name, sort_number, enabled, payload) VALUES(?, ?, ?, ?)")
+            defer { sqlite3_finalize(statement) }
+            let encoder = JSONEncoder()
+            for item in values {
+                let data = try encoder.encode(item)
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+                try bind(item.name, to: statement, at: 1)
+                sqlite3_bind_int64(statement, 2, Int64(item.sortNumber))
+                sqlite3_bind_int64(statement, 3, item.enabled ? 1 : 0)
+                try bind(data, to: statement, at: 4)
+                try stepDone(statement)
+            }
+            try Self.execute(handle, "INSERT OR IGNORE INTO legacy_imports(key) VALUES('dictRules.defaults')")
+        }
     }
     public func replaceServers(_ values: [Server]) throws {
         try replaceAll(

@@ -1,6 +1,22 @@
 {
-  "images": [
-    { "filename": "profile-reading-header.png", "idiom": "universal" }
+  "images" : [
+    {
+      "filename" : "profile-reading-header.png",
+      "idiom" : "universal"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ],
+      "filename" : "profile-reading-header-dark.png",
+      "idiom" : "universal"
+    }
   ],
-  "info": { "author": "xcode", "version": 1 }
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
 }

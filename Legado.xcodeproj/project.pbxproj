@@ -141,6 +141,29 @@
 		F61000000000000000000001 /* ChapterResegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62000000000000000000001 /* ChapterResegmenter.swift */; };
 		F61000000000000000000002 /* RSSVariableStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62000000000000000000002 /* RSSVariableStore.swift */; };
 		F91000000000000000000001 /* RuleSubscriptionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F92000000000000000000001 /* RuleSubscriptionModel.swift */; };
+		FA1000000000000000000001 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000001 /* WebDAVClient.swift */; };
+		FA1000000000000000000002 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000002 /* BackupService.swift */; };
+		FA1000000000000000000003 /* ShareCodeCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000003 /* ShareCodeCodec.swift */; };
+		FA1000000000000000000004 /* WebDAVSyncModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000004 /* WebDAVSyncModel.swift */; };
+		FA1000000000000000000005 /* BackupSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000005 /* BackupSyncView.swift */; };
+		FB1000000000000000000001 /* ChineseConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2000000000000000000001 /* ChineseConverter.swift */; };
+		FB1000000000000000000002 /* DictRuleService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2000000000000000000002 /* DictRuleService.swift */; };
+		FB1000000000000000000003 /* BookContentSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2000000000000000000003 /* BookContentSearchService.swift */; };
+		FB1000000000000000000004 /* DictRuleManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2000000000000000000004 /* DictRuleManagementView.swift */; };
+		FB1000000000000000000005 /* BookManagementExtrasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2000000000000000000005 /* BookManagementExtrasView.swift */; };
+		FC1000000000000000000001 /* QueryTTF.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000001 /* QueryTTF.swift */; };
+		FC1000000000000000000002 /* JavaScriptExtensionsSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000002 /* JavaScriptExtensionsSupport.swift */; };
+		FC1000000000000000000003 /* SourceActionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2000000000000000000003 /* SourceActionService.swift */; };
+		FD1000000000000000000001 /* Sources/LegadoCore/LocalBook/PDFBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2000000000000000000001 /* Sources/LegadoCore/LocalBook/PDFBook.swift */; };
+		FD1000000000000000000002 /* Sources/LegadoCore/LocalBook/ComicArchiveBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2000000000000000000002 /* Sources/LegadoCore/LocalBook/ComicArchiveBook.swift */; };
+		FD1000000000000000000003 /* AudioBookService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2000000000000000000003 /* AudioBookService.swift */; };
+		FD1000000000000000000004 /* PDFReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2000000000000000000004 /* PDFReaderView.swift */; };
+		FD1000000000000000000005 /* AudioBookPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2000000000000000000005 /* AudioBookPlayerView.swift */; };
+		FE1000000000000000000001 /* WebReaderFrontend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2000000000000000000001 /* WebReaderFrontend.swift */; };
+		FE1000000000000000000002 /* WebReaderServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2000000000000000000002 /* WebReaderServer.swift */; };
+		FE1000000000000000000003 /* WebServiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2000000000000000000003 /* WebServiceView.swift */; };
+		FF1000000000000000000001 /* BookSourceCheckService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF2000000000000000000001 /* BookSourceCheckService.swift */; };
+		FE1000000000000000000004 /* web-reader.html in Resources */ = {isa = PBXBuildFile; fileRef = FE2000000000000000000004 /* web-reader.html */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -293,6 +316,29 @@
 		F62000000000000000000001 /* ChapterResegmenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterResegmenter.swift; sourceTree = "<group>"; };
 		F62000000000000000000002 /* RSSVariableStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RSSVariableStore.swift; sourceTree = "<group>"; };
 		F92000000000000000000001 /* RuleSubscriptionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleSubscriptionModel.swift; sourceTree = "<group>"; };
+		FA2000000000000000000001 /* WebDAVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClient.swift; sourceTree = "<group>"; };
+		FA2000000000000000000002 /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupService.swift; sourceTree = "<group>"; };
+		FA2000000000000000000003 /* ShareCodeCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCodeCodec.swift; sourceTree = "<group>"; };
+		FA2000000000000000000004 /* WebDAVSyncModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVSyncModel.swift; sourceTree = "<group>"; };
+		FA2000000000000000000005 /* BackupSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSyncView.swift; sourceTree = "<group>"; };
+		FB2000000000000000000001 /* ChineseConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChineseConverter.swift; sourceTree = "<group>"; };
+		FB2000000000000000000002 /* DictRuleService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictRuleService.swift; sourceTree = "<group>"; };
+		FB2000000000000000000003 /* BookContentSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookContentSearchService.swift; sourceTree = "<group>"; };
+		FB2000000000000000000004 /* DictRuleManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictRuleManagementView.swift; sourceTree = "<group>"; };
+		FB2000000000000000000005 /* BookManagementExtrasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookManagementExtrasView.swift; sourceTree = "<group>"; };
+		FC2000000000000000000001 /* QueryTTF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryTTF.swift; sourceTree = "<group>"; };
+		FC2000000000000000000002 /* JavaScriptExtensionsSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JavaScriptExtensionsSupport.swift; sourceTree = "<group>"; };
+		FC2000000000000000000003 /* SourceActionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceActionService.swift; sourceTree = "<group>"; };
+		FD2000000000000000000001 /* Sources/LegadoCore/LocalBook/PDFBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/LegadoCore/LocalBook/PDFBook.swift; sourceTree = SOURCE_ROOT; };
+		FD2000000000000000000002 /* Sources/LegadoCore/LocalBook/ComicArchiveBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/LegadoCore/LocalBook/ComicArchiveBook.swift; sourceTree = SOURCE_ROOT; };
+		FD2000000000000000000003 /* AudioBookService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioBookService.swift; sourceTree = "<group>"; };
+		FD2000000000000000000004 /* PDFReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFReaderView.swift; sourceTree = "<group>"; };
+		FD2000000000000000000005 /* AudioBookPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioBookPlayerView.swift; sourceTree = "<group>"; };
+		FE2000000000000000000001 /* WebReaderFrontend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebReaderFrontend.swift; sourceTree = "<group>"; };
+		FE2000000000000000000002 /* WebReaderServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebReaderServer.swift; sourceTree = "<group>"; };
+		FE2000000000000000000003 /* WebServiceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebServiceView.swift; sourceTree = "<group>"; };
+		FF2000000000000000000001 /* BookSourceCheckService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookSourceCheckService.swift; sourceTree = "<group>"; };
+		FE2000000000000000000004 /* web-reader.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = "web-reader.html"; path = "Sources/LegadoCore/Resources/web-reader.html"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -346,6 +392,7 @@
 				A30000000000000000000008 /* Features/Activity */,
 				A30000000000000000000009 /* Features/RSS */,
 				A3000000000000000000000A /* Features/TTS */,
+				FA3000000000000000000002 /* Features/Sync */,
 				A20000000000000000000005 /* Info.plist */,
 			);
 			path = App;
@@ -378,6 +425,7 @@
 				B20000000000000000000027 /* BookshelfReadViewModel.swift */,
 				A20000000000000000000008 /* BookDetailView.swift */,
 				A20000000000000000000015 /* SourceSwitchView.swift */,
+				FB2000000000000000000005 /* BookManagementExtrasView.swift */,
 				A2000000000000000000000F /* LocalBookDetailView.swift */,
 			);
 			path = Features/Books;
@@ -388,6 +436,8 @@
 			children = (
 				A20000000000000000000009 /* ReaderView.swift */,
 				ED2000000000000000000001 /* EPUBReaderView.swift */,
+				FD2000000000000000000004 /* PDFReaderView.swift */,
+				FD2000000000000000000005 /* AudioBookPlayerView.swift */,
 				A2000000000000000000002C /* ReaderViewModel.swift */,
 				A2000000000000000000002A /* ReaderTextView.swift */,
 				B20000000000000000000029 /* ReaderScrollView.swift */,
@@ -415,6 +465,7 @@
 				A20000000000000000000010 /* ReplaceRuleLibraryModel.swift */,
 				A20000000000000000000011 /* ReplaceRuleManagementView.swift */,
 				A20000000000000000000022 /* RuleSubscriptionView.swift */,
+				FB2000000000000000000004 /* DictRuleManagementView.swift */,
 				F92000000000000000000001 /* RuleSubscriptionModel.swift */,
 				A20000000000000000000023 /* TxtTocRuleManagementView.swift */,
 			);
@@ -454,6 +505,16 @@
 			path = Features/TTS;
 			sourceTree = "<group>";
 		};
+		FA3000000000000000000002 /* Features/Sync */ = {
+			isa = PBXGroup;
+			children = (
+				FA2000000000000000000004 /* WebDAVSyncModel.swift */,
+				FA2000000000000000000005 /* BackupSyncView.swift */,
+				FE2000000000000000000003 /* WebServiceView.swift */,
+			);
+			path = Features/Sync;
+			sourceTree = "<group>";
+		};
 		C30000000000000000000001 /* Sources/LegadoCore */ = {
 			isa = PBXGroup;
 			children = (
@@ -469,6 +530,7 @@
 				C3000000000000000000000B /* LocalBook */,
 				C3000000000000000000000C /* RSS */,
 				C3000000000000000000000D /* TTS */,
+				FA3000000000000000000001 /* Sync */,
 			);
 			path = Sources/LegadoCore;
 			sourceTree = "<group>";
@@ -492,6 +554,7 @@
 			isa = PBXGroup;
 			children = (
 				F21000000000000000000004 /* RuleImportInput.swift */,
+				FA2000000000000000000003 /* ShareCodeCodec.swift */,
 				C20000000000000000000004 /* BookSourceValidator.swift */,
 				C20000000000000000000005 /* BookSourceImporter.swift */,
 				C20000000000000000000029 /* RSSSourceImporter.swift */,
@@ -525,6 +588,8 @@
 				C2000000000000000000000D /* RuleEngine.swift */,
 				C20000000000000000000011 /* HTMLRuleEvaluator.swift */,
 				C20000000000000000000014 /* JavaScriptRuleEvaluator.swift */,
+				FC2000000000000000000001 /* QueryTTF.swift */,
+				FC2000000000000000000002 /* JavaScriptExtensionsSupport.swift */,
 			);
 			path = RuleEngine;
 			sourceTree = "<group>";
@@ -556,6 +621,11 @@
 				C20000000000000000000019 /* ContentSanitizer.swift */,
 				C01700000000000000000001 /* Sources/LegadoCore/Book/ChapterImages.swift */,
 				F62000000000000000000001 /* ChapterResegmenter.swift */,
+				FB2000000000000000000001 /* ChineseConverter.swift */,
+				FB2000000000000000000002 /* DictRuleService.swift */,
+				FB2000000000000000000003 /* BookContentSearchService.swift */,
+				FC2000000000000000000003 /* SourceActionService.swift */,
+				FD2000000000000000000003 /* AudioBookService.swift */,
 				C2000000000000000000001C /* ChapterContentCache.swift */,
 				C2000000000000000000001E /* BookUpdateCoordinator.swift */,
 				C2000000000000000000001F /* BookSourceSwitchService.swift */,
@@ -577,6 +647,7 @@
 			children = (
 				E20000000000000000000003 /* DiagnosticLog.swift */,
 				C20000000000000000000017 /* BookSourceDebugger.swift */,
+				FF2000000000000000000001 /* BookSourceCheckService.swift */,
 				C2000000000000000000002C /* RSSSourceDebugger.swift */,
 				C20000000000000000000022 /* DifferentialSnapshot.swift */,
 			);
@@ -589,6 +660,8 @@
 				F21000000000000000000002 /* LocalFileService.swift */,
 				C20000000000000000000018 /* LocalBookService.swift */,
 				EB2000000000000000000001 /* Sources/LegadoCore/LocalBook/EPUBBook.swift */,
+				FD2000000000000000000001 /* Sources/LegadoCore/LocalBook/PDFBook.swift */,
+				FD2000000000000000000002 /* Sources/LegadoCore/LocalBook/ComicArchiveBook.swift */,
 			);
 			path = LocalBook;
 			sourceTree = "<group>";
@@ -612,6 +685,18 @@
 				C2000000000000000000002E /* HttpTTSService.swift */,
 			);
 			path = TTS;
+			sourceTree = "<group>";
+		};
+		FA3000000000000000000001 /* Sync */ = {
+			isa = PBXGroup;
+			children = (
+				FA2000000000000000000001 /* WebDAVClient.swift */,
+				FA2000000000000000000002 /* BackupService.swift */,
+				FE2000000000000000000001 /* WebReaderFrontend.swift */,
+				FE2000000000000000000002 /* WebReaderServer.swift */,
+				FE2000000000000000000004 /* web-reader.html */,
+			);
+			path = Sync;
 			sourceTree = "<group>";
 		};
 		D40000000000000000000001 = {
@@ -792,6 +877,7 @@
 				EB1000000000000000000002 /* App/Resources/ZIPFoundation-LICENSE.txt in Resources */,
 				ED1000000000000000000002 /* Readium-LICENSE.txt in Resources */,
 				A1000000000000000000001E /* httpTTS.json in Resources */,
+				FE1000000000000000000004 /* web-reader.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -873,6 +959,28 @@
 				F11000000000000000000002 /* LocalFileService.swift in Sources */,
 				F11000000000000000000003 /* BookSourceEditorDocument.swift in Sources */,
 				F11000000000000000000004 /* RuleImportInput.swift in Sources */,
+				FA1000000000000000000001 /* WebDAVClient.swift in Sources */,
+				FA1000000000000000000002 /* BackupService.swift in Sources */,
+				FA1000000000000000000003 /* ShareCodeCodec.swift in Sources */,
+				FA1000000000000000000004 /* WebDAVSyncModel.swift in Sources */,
+				FA1000000000000000000005 /* BackupSyncView.swift in Sources */,
+				FB1000000000000000000001 /* ChineseConverter.swift in Sources */,
+				FB1000000000000000000002 /* DictRuleService.swift in Sources */,
+				FB1000000000000000000003 /* BookContentSearchService.swift in Sources */,
+				FB1000000000000000000004 /* DictRuleManagementView.swift in Sources */,
+				FB1000000000000000000005 /* BookManagementExtrasView.swift in Sources */,
+				FC1000000000000000000001 /* QueryTTF.swift in Sources */,
+				FC1000000000000000000002 /* JavaScriptExtensionsSupport.swift in Sources */,
+				FC1000000000000000000003 /* SourceActionService.swift in Sources */,
+				FD1000000000000000000001 /* Sources/LegadoCore/LocalBook/PDFBook.swift in Sources */,
+				FD1000000000000000000002 /* Sources/LegadoCore/LocalBook/ComicArchiveBook.swift in Sources */,
+				FD1000000000000000000003 /* AudioBookService.swift in Sources */,
+				FD1000000000000000000004 /* PDFReaderView.swift in Sources */,
+				FD1000000000000000000005 /* AudioBookPlayerView.swift in Sources */,
+				FE1000000000000000000001 /* WebReaderFrontend.swift in Sources */,
+				FE1000000000000000000002 /* WebReaderServer.swift in Sources */,
+				FE1000000000000000000003 /* WebServiceView.swift in Sources */,
+				FF1000000000000000000001 /* BookSourceCheckService.swift in Sources */,
 				A10000000000000000000013 /* CacheManagementView.swift in Sources */,
 				A10000000000000000000014 /* SourceSwitchView.swift in Sources */,
 				A10000000000000000000015 /* RSSLibraryModel.swift in Sources */,
@@ -1045,20 +1153,21 @@
 		E10000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APP_DISPLAY_NAME = "幻彩希阅读 Dev";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = U34DV87FPZ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.0.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lsqlite3",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = vip.huancaixi.legado;
+				PRODUCT_BUNDLE_IDENTIFIER = vip.huancaixi.legado.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -1070,14 +1179,15 @@
 		E10000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APP_DISPLAY_NAME = "幻彩希阅读";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = U34DV87FPZ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.0.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lsqlite3",

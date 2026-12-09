@@ -77,7 +77,13 @@ final class RSSLibraryModel: ObservableObject {
 
     func importText(_ text: String) async {
         await perform {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ShareCodeCodec.containsShareCode(trimmed), let decoded = ShareCodeCodec.decode(trimmed) {
+                trimmed = decoded.url
+            } else if let deepURL = URL(string: trimmed),
+                      let route = RuleImportInput.parseDeepLink(deepURL) {
+                trimmed = route.src
+            }
             var merged: [RssSource]
             if let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 merged = try await self.importRemote(trimmed, existing: self.sources)

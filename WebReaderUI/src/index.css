@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  /* Custom refined scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.28);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(128, 128, 128, 0.45);
+  }
+}
+
+.font-serif-cn {
+  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+}
+
+.font-kaiti-cn {
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "FangSong", serif;
+}
+
+.font-rounded-cn {
+  font-family: "SF Pro Rounded", "Yuanti SC", "PingFang SC", system-ui, sans-serif;
+}
+
+.book-cover-shadow {
+  box-shadow:
+    0 10px 24px -8px rgba(0, 0, 0, 0.22),
+    0 2px 6px -1px rgba(0, 0, 0, 0.1),
+    inset 3px 0 6px rgba(255, 255, 255, 0.18),
+    inset -1px 0 2px rgba(0, 0, 0, 0.14);
+}

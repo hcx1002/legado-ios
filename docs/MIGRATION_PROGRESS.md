@@ -1,5 +1,167 @@
 # 迁移进度与验证证据
 
+## 阶段 6 落地：书源能力全面补齐（持久 Cookie、`loginCheckJs`、图片/封面解密、完整批量校验与书源管理增强，2026-12-07）
+
+对照 `.build/migration-audit/android-reference`（`Luoyacheng/legado-E` `main` `8b87c5a` 的 `CookieStore`、`AnalyzeUrl`、`ImageProvider`/`CoverImageView`、`CheckSourceService` 与 `BookSourceActivity`），集中修复 iOS 书源链路中的 5 项高价值缺口：
+
+1. **书源持久化 Cookie 跨重启生效**：
+   - `Sources/LegadoCore/Networking/HTTPClient.swift`：`SourceNetworkPolicy.shared` 绑定持久化 `LegadoCookieStore.shared`（默认独立实例仍保持内存隔离以维持单元测试独立性）；`cookieHeader`/`setCookieHeader`/`removeCookies` 统一合并、写入与清理持久化 Cookie，修复 App 重启后需登录书源 Cookie 丢失的问题。
+2. **常规书源请求统一接入 `loginCheckJs` 自动检测与恢复**：
+   - `Sources/LegadoCore/Networking/HTTPClient.swift`、`Sources/LegadoCore/TTS/HttpTTSService.swift`：`SourceNetworkPolicy.execute` 在正常 2xx 响应及 HTTP 状态错误响应上执行 `source.loginCheckJs`，支持返回改写后的正文/状态码，以及调用 `java.initUrl()` / `java.getStrResponse()` / `java.getResponse()` 触发单次防循环重试；同时为 `HttpTTSService` 透传 `allowLoginCheck: false`，避免与其自有 URL/Header 重建重试循环重复执行。
+3. **正文图片解密（`ruleContent.imageDecode`）与封面解密（`coverDecodeJs`）**：
+   - `Sources/LegadoCore/Book/ChapterImages.swift`：新增 `ImageDecodeService`，通过 `result`（字节数组 `0...255`）与 `src` 注入 JSC，兼容表达式风格与 `return` 风格解密脚本，放宽大图输出长度上限，支持字节数组/TypedArray/Base64/DataURI/Hex 回转 `Data`；接入 `ChapterImageLoader.load` 与新增 `ChapterImageLoader.loadCover`。
+   - `App/DesignSystem.swift`、`App/Features/Books/BookDetailView.swift`、`App/Features/Explore/ExploreView.swift`、`Sources/LegadoCore/Sync/WebReaderServer.swift`：`BookCoverArtwork` 与 Web 端 `/cover` 接口支持按书源 `coverDecodeJs` 异步解密展示加密封面。
+4. **多阶段批量书源校验（对齐 Android `CheckSourceService`）**：
+   - `Sources/LegadoCore/Debugging/BookSourceCheckService.swift`、`App/Features/Sources/SourceDebugView.swift`：新增 `BookSourceCheckService`，优先读取各书源自带 `ruleSearch.checkKeyWord`（为空回退全局关键词），按需串联校验搜索、发现、详情、目录、正文 5 个阶段并支持每源超时控制；自动更新 `respondTime` 并按失败阶段写回/清理失效分组标签（如 `搜索失效`/`搜索正文失效`/`发现失效`/`校验超时`/`js失效` 等），同步升级 `SourceBatchTestView` 配置与写回 UI。
+5. **书源管理页增强（导出/筛选/置顶置底/反选/批量发现）**：
+   - `App/Features/Sources/SourceLibraryModel.swift`、`App/Features/Sources/SourceManagementView.swift`：新增状态筛选（`已启用`/`已停用`/`启用发现`/`停用发现`/`需登录`/`校验异常`）、单源与多选导出 JSON 文件（系统分享面板）及复制 JSON、置顶/置底排序、多选反选与批量开关发现。
+
+### 阶段 6 实际验证结果
+
+| 检查项 | 实际结果 | 说明 |
+| --- | --- | --- |
+| `swift test --disable-sandbox` | **603 Swift Testing 项（70 套件）+ 4 XCTest 全部通过** | 含新增 `BookSourceHardeningTests`（跨 `SourceNetworkPolicy` 实例重启保留持久化 Cookie、`loginCheckJs` 响应恢复与 `java.initUrl()` 单次重试、`ruleContent.imageDecode` 与 `coverDecodeJs` 字节 XOR/AES 解密、`BookSourceCheckService` 全链路校验与自定义 `checkKeyWord` / 失效分组标签写回与清理） |
+| Xcode iOS 模拟器构建（`Legado`） | **`BUILD SUCCEEDED`**（arm64 + x86_64） | 覆盖全部新增/修改 App 与 Core 文件 |
+| 静态校验 | `plutil -lint`、`git diff --check` 全部通过 | 未修改数据库 `schemaVersion`，Android 参考副本无改动 |
+
+验证边界：上述验证基于可控本地模拟 HTTP 与 JSC 回归测试；真实第三方复杂反爬书源（如多步滑块/登录态联动、混淆加密漫画图床与大批量百源在线实测）仍需真机联调确认。
+
+---
+
+## 阶段 5 落地：局域网 Web 电脑端阅读器与 Wi-Fi 传书服务（2026-12-07）
+
+对照 `.build/migration-audit/android-reference`（`Luoyacheng/legado-E` `main` `8b87c5a` 的 `web/HttpServer.kt` 与 `api/controller/BookController.kt`），按用户需求聚焦电脑端阅读、书架同步、全网搜书与 Wi-Fi 传书（略过电脑端写源/编源/调试）：
+
+1. **原生 `Network.framework` HTTP 阅读服务器（`WebReaderServer`）**：
+   - `Sources/LegadoCore/Sync/WebReaderServer.swift`：基于苹果原生 `NWListener` 零依赖实现 HTTP/1.1 局域网服务器，兼容 Legado `ReturnData` JSON 协议与 CORS，实现书架读取（`/getBookshelf`）、目录读取与刷新（`/getChapterList`、`/refreshToc`）、正文拉取（`/getBookContent`，支持本地 TXT/EPUB/PDF/CBZ、网络书源与缓存并自动应用净化规则和简繁转换）、封面与正文/漫画图片代理（`/cover`、`/image`）、阅读进度与排版配置同步（`/saveBookProgress`、`/getReadConfig`、`/saveReadConfig`）、搜书入架与移除（`/searchBook`、`/saveBook`、`/deleteBook`），以及 `multipart/form-data` Wi-Fi 传书（`/addLocalBook`，支持 TXT/EPUB/PDF/CBZ 及 ZIP 打包小说自动解包）。
+2. **离线内置电脑端 Web 阅读器前端（`WebReaderFrontend`）**：
+   - `Sources/LegadoCore/Sync/WebReaderFrontend.swift`：零外部 CDN 依赖（纯局域网无外网也可打开），提供桌面响应式书架网格、目录抽屉、四套护眼主题（日间/羊皮纸/护眼绿/夜间）、字号/行距/版心宽度自定义、键盘 `←`/`→` 切章、阅读进度实时回写手机、全网搜书一键入架以及拖拽 Wi-Fi 传书弹窗。
+3. **iOS 端 Web 服务控制台与权限配置**：
+   - `App/Features/Sync/WebServiceView.swift`、`App/RootTabView.swift`、`App/Info.plist`：在「我的 → 文件与存储 → Web 服务（电脑看书/传书）」提供启停开关、自定义端口（默认 `1122`）、局域网 Wi-Fi IP 自动识别、一键复制与系统原生 `CoreImage` 二维码、服务运行时屏幕常亮开关及最近访问日志；同步在 `Info.plist` 配置 `NSLocalNetworkUsageDescription`。
+
+### 阶段 5 实际验证结果
+
+| 检查项 | 实际结果 | 说明 |
+| --- | --- | --- |
+| `swift test --disable-sandbox` | **599 Swift Testing 项（69 套件）+ 4 XCTest 全部通过** | 含新增 `Phase5WebServerTests`（真实启动 `NWListener` 环回 HTTP 服务，实测 `GET /`、`POST /addLocalBook` multipart 传书、`GET /getBookshelf`、`GET /getChapterList`、`GET /getBookContent`、`POST /saveBookProgress` 回写 SQLite、`POST/GET /saveReadConfig`、`POST /deleteBook` 全链路） |
+| Xcode iOS 模拟器构建（`Legado`） | **`BUILD SUCCEEDED`**（arm64 + x86_64） | 覆盖全部新增 App/Core 文件与 `NSLocalNetworkUsageDescription` |
+| 静态校验 | `plutil -lint`、`git diff --check` 全部通过 | 未修改数据库 `schemaVersion`，Android 参考副本无改动 |
+
+验证边界：上述 HTTP 集成测试在本地环回 `127.0.0.1` 运行；真机 Wi-Fi 局域网首次触发 iOS 本地网络权限弹窗与跨设备（PC/Mac 浏览器访问 iPhone）联调待实机确认。
+
+---
+
+## 阶段 4 落地：本地 PDF 阅读、ZIP/CBZ 压缩包漫画与小说导入、漫画阅读器增强与听书书源播放器（2026-12-07）
+
+对照 `.build/migration-audit/android-reference`（`Luoyacheng/legado-E` `main` `8b87c5a`），零新增第三方依赖（基于系统 `PDFKit`、`AVFoundation`、`MediaPlayer` 与已有 `ZIPFoundation`）完成阶段 4 全部高价值能力：
+
+1. **本地 PDF 解析与原生 `PDFKit` 阅读器（关联 `LOCAL-006`）**：
+   - `Sources/LegadoCore/LocalBook/PDFBook.swift`、`LocalBookService.swift`、`App/Compatibility.swift`、`App/LegadoApp.swift`、`App/Info.plist`：支持 `.pdf` 文件导入、PDF 大纲/页码目录解析、首页缩略图提取、纯文本页内容提取（兼顾搜索与文本回退）。
+   - `App/Features/Reader/PDFReaderView.swift`、`ReaderView.swift`：基于系统 `PDFKit` 实现原生 PDF 阅读器，支持双指缩放、连续滚动 / 单页翻页 / 双页对照、横向/纵向切换、夜间反色护眼、大纲目录跳转、页码滑块、文档内关键词搜索、页码进度持久保存，并支持一键切回纯文本模式。
+2. **ZIP/CBZ 压缩包漫画与小说导入（关联 `LOCAL-006`）**：
+   - `Sources/LegadoCore/LocalBook/ComicArchiveBook.swift`、`LocalBookService.swift`、`ChapterImages.swift`、`BookLibraryModel.swift`、`ReaderViewModel.swift`：支持 `.cbz` 与 `.zip` 智能分类——图片集自动按子目录分话导入为本地漫画（`book.type == 2`），并通过 `legado-zip://` 按需流式解码图片、不膨胀本地磁盘；内含 `.txt`/`.epub`/`.pdf` 的压缩包自动解包并批量导入书架。
+3. **漫画阅读器体验增强**：
+   - `App/Features/Reader/ReaderComicView.swift`、`ReaderView.swift`：保留既有条漫滚动表格架构与无障碍标识的同时，补齐条漫双指缩放与双击 2.4x 缩放、前方 2 页主动图片预加载、横向单页/日漫右翻左翻页模式（`ReaderComicPagedView`，支持单页独立缩放与横屏双页并排）以及护眼暗色滤镜（0%/20%/40%）。
+4. **听书书源原生音频播放器（`bookSourceType == 1`）**：
+   - `Sources/LegadoCore/Book/AudioBookService.swift`：兼容直链音频章节 URL 与 `ruleContent.content` 提取音频流地址，自动补齐书源请求头、Cookie 与 `Referer`（不破坏既有 `NetworkBookService` 的 `content.media_unsupported` 诊断契约）。
+   - `App/Features/Reader/AudioBookPlayerView.swift`、`ReaderView.swift`：基于 `AVPlayer` + `AVAudioSession(.playback)` + `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter` 实现原生听书界面，支持后台与锁屏控制、进度条拖动、快进/快退 15 秒、0.75x–2.5x 倍速、顺序/单章循环/列表循环、定时停止、目录切章及毫秒级进度保存。
+
+### 阶段 4 实际验证结果
+
+| 检查项 | 实际结果 | 说明 |
+| --- | --- | --- |
+| `swift test --disable-sandbox` | **598 Swift Testing 项（68 套件）+ 4 XCTest 全部通过** | 含新增 `Phase4FeaturesTests`（合成多页 PDF 导入/目录/封面缩略图、CBZ 多目录漫画归档经 `ChapterImageLoader` 按需解图、ZIP 打包小说解包导入、听书直链与规则提取流地址） |
+| Xcode iOS 模拟器构建（`Legado`） | **`BUILD SUCCEEDED`**（arm64 + x86_64） | 覆盖全部新增 App/Core 文件与 `Info.plist` 文档类型注册 |
+| 静态校验 | `plutil -lint`、`git diff --check` 全部通过 | 未修改数据库 `schemaVersion`，Android 参考副本无改动 |
+
+验证边界：真实大体积加密/扫描 PDF、复杂防盗链音频流（如 HLS/m3u8 鉴权与锁屏后台续播）、真机横屏双页漫画缩放手势手感待实机联调确认；UMD/MOBI/AZW3/RAR/7z 等小众旧格式按需求未迁入。
+
+---
+
+## 阶段 3 落地：TTF 字体反爬、高频 JS 扩展、验证码弹窗、付费/回调、动态发现控件与搜索范围增强（2026-12-07）
+
+对照 `.build/migration-audit/android-reference`（`Luoyacheng/legado-E` `main` `8b87c5a`），聚焦高实用价值能力完成阶段 3 落地（跳过 RAR/7z 解压、半屏浏览器/图片预览、简介 Markdown/SVG 等低频项）：
+
+1. **TTF 字体反爬解析引擎（`QueryTTF`）**：
+   - `Sources/LegadoCore/RuleEngine/QueryTTF.swift`、`JavaScriptRuleEvaluator.swift`：纯 Swift 实现 TrueType `head`/`maxp`/`loca`/`cmap`（Format 4/6/12）/`glyf`（简单与复合字形轮廓签名）解析与 `QueryTTFCache`，在 JS 引擎暴露 `java.queryTTF`、`java.queryBase64TTF` 及 `java.replaceFont`（支持错误字体与基准字形轮廓映射还原混淆文字）。
+2. **高频 `java.*` JS 扩展补齐**：
+   - `Sources/LegadoCore/RuleEngine/JavaScriptExtensionsSupport.swift`、`JavaScriptRuleEvaluator.swift`：补齐 `java.toNumChapter`、`java.htmlFormat`、`java.cacheFile`、`java.importScript`、`java.downloadFile`、`java.readTxtFile`、`java.unzipFile`、`java.getZipStringContent`、`java.getZipByteArrayContent`、`java.webView` / `java.webViewGetSource` / `java.webViewGetOverrideUrl`，以及 UI 刷新钩子 `java.reLoginView`、`java.refreshContent`、`java.refreshBookToc`。
+3. **原生验证码弹窗与 `payAction` / `callBackJs`（`NET-013`）**：
+   - `App/Features/Sources/SourceLoginView.swift`：在 `AppJavaScriptUIBridge` 接入 `requestVerificationCode` 与原生 UIKit `VerificationCodeViewController`（支持 HTTP 带 Cookie/Header、本地路径及 `data:image/...;base64,...` 验证码图片展示、点击刷新与同步返回结果），同时支持 `java.reLoginView()` 动态重载登录表单。
+   - `Sources/LegadoCore/Book/SourceActionService.swift`、`App/Features/Reader/ReaderView.swift`：实现 `payAction` 执行（直链 URL / JS 返回解锁页 URL 拉起内置浏览器并自动刷新章节 / JS 返回真值直接刷新 / 提示消息）与 `callBackJs` 生命周期回调（`startRead`/`endRead`），同时监听 `java.refreshContent()` 自动重载当前章正文。
+4. **发现页动态控件（`SEARCH-006`）**：
+   - `Sources/LegadoCore/Domain/ExploreKind.swift`、`BookExploreService.swift`、`App/Features/Explore/ExploreSourceViewModel.swift`、`ExploreView.swift`：保留 `ExploreKind` 的 `text`/`button`/`select`/`toggle` 交互控件与 `viewName`/`style` 字段，支持 `infoMap` 持久化读写、脚本 `action` 执行、以及 `java.refreshExplore()` 动态刷新分类列表。
+5. **搜索范围选择器增强（`SearchScope`）**：
+   - `App/RootTabView.swift`：为搜索页接入顶部快捷范围栏（支持一键打开范围选择、快速移除已选分组/单源、快速切换「精准搜索」）、将分组范围持久化至 `UserDefaults` 的 `searchScope`（单源按 Android 语义不持久化），且切换范围后若当前已有结果则自动重新搜索。
+
+### 阶段 3 实际验证结果
+
+| 检查项 | 实际结果 | 说明 |
+| --- | --- | --- |
+| `swift test --disable-sandbox` | **594 Swift Testing 项（67 套件）+ 4 XCTest 全部通过** | 含新增 `Phase3FeaturesTests`（合成二进制 TTF 字体反爬还原 + JS `queryBase64TTF`/`replaceFont`、`toNumChapter`/`htmlFormat`、ZIP 缓存解压提取、`getVerificationCode`/刷新钩子、`payAction`/`callBackJs`、动态发现控件与 `infoMap` 脚本执行） |
+| Xcode iOS 模拟器构建（`Legado`） | **`BUILD SUCCEEDED`**（arm64 + x86_64） | 覆盖全部新增 App/Core 文件 |
+| 静态校验 | `plutil -lint`、`git diff --check` 全部通过 | 未修改数据库 `schemaVersion`，Android 参考副本无改动 |
+
+验证边界：第三方真实加密字体站点的复杂变体 TTF（如 CFF/OTF 轮廓或非标准子表）、实机验证码弹窗交互、真实付费书源 `payAction` 完整链路及 WebView 资源拦截在复杂反爬站点的表现待实机联调确认。
+
+---
+
+## 阶段 2 落地：简繁转换、词典查词、全书搜索、书架/书籍增强、图文混排与 EPUB 导出（2026-12-07）
+
+对照 `.build/migration-audit/android-reference`（`Luoyacheng/legado-E` `main` `8b87c5a`），完成阶段 2 全部功能迁移：
+
+1. **简繁转换 & JS `t2s`/`s2t`**：
+   - `Sources/LegadoCore/Book/ChineseConverter.swift`、`ContentSanitizer.swift`、`JavaScriptRuleEvaluator.swift`：实现基于系统 ICU 的 `ChineseConverter`（繁转简/简转繁），接入正文与标题处理（跳过 `<img>` 标签以防篡改图片地址），并在规则引擎暴露 `java.t2s` / `java.s2t`；阅读设置页与全局阅读偏好页新增「简繁转换」选项。
+2. **词典规则与阅读页查词**：
+   - `Sources/LegadoCore/Persistence/ConfigurationRepositories.swift`、`LegadoDatabase.swift`、`Sources/LegadoCore/Book/DictRuleService.swift`：补齐 `DictRule` 实体、SQLite `dictRules` 读写与内置默认规则、`DictRuleImporter`、`DictRuleService`，同步接入 `BackupService`（`dictRule.json`）与 `LegadoApp`（`legado://import/dictRule` 与 Sigma 口令导入）。
+   - `App/Features/Rules/DictRuleManagementView.swift`：实现词典规则管理/编辑器与 `DictLookupSheet` 查词弹窗，接入「我的 → 书源与规则 → 词典规则」及阅读页「更多 → 词典查词」。
+3. **全书搜索 & 本章生效净化规则**：
+   - `Sources/LegadoCore/Book/BookContentSearchService.swift`、`App/Features/Reader/ReaderViewModel.swift`、`ReaderView.swift`：正文搜索升级为「本章 / 全书」双模式（网络书搜已缓存章节、本地书搜全文，支持直接跳转章节与 UTF-16 偏移）；新增「本章生效净化」列表（基于 `ContentProcessingReport.effectiveRuleIDs`）并支持当场开关规则即时重排。
+4. **书籍信息编辑、换封面、单章换源与书架批量管理**：
+   - `App/Features/Books/BookManagementExtrasView.swift`、`BookLibraryModel.swift`、`BookDetailViewModel.swift`、`BookDetailView.swift`、`LocalBookDetailView.swift`、`RootTabView.swift`：新增 `BookInfoEditView`、`ChangeCoverView`、`ChangeChapterSourceView`（仅替换当前章正文不切主书源）及 `BookshelfManageView`（多选批量分组、开关更新、批量删除）。
+5. **网络小说内嵌图片（`CONTENT-006`）与 EPUB 导出**：
+   - `App/Features/Reader/ReaderSupport.swift`、`ReaderView.swift`：新增 `ReaderInlineImageCache`，在 `ReaderAttributedContentBuilder` 中为远程 HTTP(S) `<img>` 提供异步加载、解码缓存、占位/失败提示与分页/连续滚动双模式自动刷新。
+   - `Sources/LegadoCore/LocalBook/LocalFileService.swift`、`App/Features/Activity/FileManagementView.swift`：新增 `BookFileExporter.exportEPUB`（生成符合 EPUB 2/3 规范的 `.epub` 压缩包，含无压缩 `mimetype`、`container.xml`、`content.opf`、`toc.ncx`、`nav.xhtml` 与 XHTML 章节），支持缓存网络书导出 EPUB 及本地 TXT 转 EPUB。
+
+### 阶段 2 实际验证结果
+
+| 检查项 | 实际结果 | 说明 |
+| --- | --- | --- |
+| `swift test --disable-sandbox` | **588 Swift Testing 项（66 套件）+ 4 XCTest 全部通过** | 含新增 `Phase2FeaturesTests`（简繁/JS `t2s`/`s2t`、词典查词+备份恢复、全书搜索、EPUB 导出后再经 `LocalBookService.openFile` 回读校验） |
+| Xcode iOS 模拟器构建（`Legado`） | **`BUILD SUCCEEDED`**（arm64 + x86_64） | 覆盖全部新增 App/Core 文件 |
+| 静态校验 | `plutil -lint`、`git diff --check` 全部通过 | 未修改数据库 `schemaVersion`，Android 参考副本无改动 |
+
+验证边界：远程内嵌图片在真实多站点防盗链/复杂图文混排下的视觉效果、真机查词与换封面网络实测待实机联调确认。
+
+---
+
+## 阶段 1 落地：RSS 入口、WebDAV 备份同步与一键/口令导入（2026-12-07）
+
+对照只读 Android 基线 `.build/migration-audit/android-reference`（`Luoyacheng/legado-E` `main` `8b87c5a`），完成阶段 1 三大模块迁移：
+
+1. **RSS 入口与规则订阅开放**：
+   - `App/RootTabView.swift`、`App/Features/Settings/OtherSettingsView.swift`：新增“订阅”底部标签页（支持 `showRss` 开关与设为默认启动页），并在“我的 → 书源与规则”增加“RSS 订阅源”常驻入口；保留 `-uiDemoTab rss` 兼容。
+   - `App/Features/Rules/RuleSubscriptionView.swift`、`App/Features/Rules/RuleSubscriptionModel.swift`：取消 `type != 1` 过滤，开放 RSS 源规则订阅的新建、点击导入、自动静默更新与更新提示，并支持上下文菜单复制 Sigma 分享口令。
+2. **WebDAV 备份/恢复、进度同步与远程书库**：
+   - `Sources/LegadoCore/Sync/WebDAVClient.swift`：实现基于 `HTTPTransport` 的 WebDAV 客户端（Basic Auth、`dav://`/`davs://` 归一化、`PROPFIND`/`MKCOL`/`GET`/`PUT`/`DELETE`、命名空间无关 XML 解析）。
+   - `Sources/LegadoCore/Sync/BackupService.swift`：实现兼容 Android 备份格式的本地/WebDAV ZIP 打包与恢复（涵盖 `bookshelf`/`bookmark`/`bookGroup`/`bookSource`/`rssSources`/`rssStar`/`replaceRule`/`readRecord`/`searchHistory`/`sourceSub`/`txtTocRule`/`httpTTS`/`keyboardAssists`/`servers`/`iosSettings`，含 Android `BackupAES` AES-128-ECB `servers.json` 解密兼容）、`RemoteBookProgress` 双向进度同步、`RemoteBookService` 远程书库（浏览/下载/上传/删除）及系统钥匙串密码存储。
+   - `App/Features/Sync/WebDAVSyncModel.swift`、`App/Features/Sync/BackupSyncView.swift`：提供 WebDAV 配置与连通性测试、云端/本地备份与恢复、进度同步、自定义 WebDAV 服务器管理及远程书库界面；接入 `SettingsView`、`OtherSettingsView`、`LegadoApp`（启动自动备份/同步）和 `BookLibraryModel`（阅读进度防抖上传）。
+3. **一键导入补全 & Sigma 口令分享/导入**：
+   - `Sources/LegadoCore/Import/ShareCodeCodec.swift`：对齐 Android `StringUtils.toShibboleth` / `unShibboleth` 口令映射表，实现全类型口令编解码、`RuleAutoDetector` 规则自动识别及 `TxtTocRuleImporter`/`HttpTTSImporter`。
+   - `Sources/LegadoCore/Import/RuleImportInput.swift`、`App/LegadoApp.swift`、`App/Features/RSS/RSSLibraryModel.swift`：补全 `legado://import/*` 与 `importonline` 全路由（`bookSource`/`rssSource`/`replaceRule`/`textTocRule`/`httpTTS`/`addToBookshelf`/`auto`，并明确提示未迁入的 `dictRule`/`theme`/`readConfig`）、本地 `.epub`/`.txt`/`.json` 文件直开、导入框直接识别口令以及可选前台剪贴板口令自动识别开关。
+
+### 阶段 1 实际验证结果
+
+| 检查项 | 实际结果 | 说明 |
+| --- | --- | --- |
+| `swift test --disable-sandbox` | **584 Swift Testing 项（65 套件）+ 4 XCTest 全部通过** | 含新增 `WebDAVBackupTests`、`ShareCodeAndDeepLinkTests` 及 `RuleSubscriptionRegressionTests` RSS 用例 |
+| Xcode iOS 模拟器构建（`Legado`） | **`BUILD SUCCEEDED`**（arm64 + x86_64） | 覆盖全部新增 App/Core 文件 |
+| 静态校验 | `plutil -lint`、`git diff --check` 全部通过 | 未修改数据库 `schemaVersion`，Android 参考副本无改动 |
+
+验证边界：上述测试使用可控模拟 WebDAV 传输与本地临时 ZIP/SQLite 回归；真实第三方 WebDAV 服务（如坚果云）、真机钥匙串与外部 App 唤起 URL Scheme 待实机联调确认。
+
+---
+
 > 提交前清理（2026-11-07）：按用户要求删除本次临时日志、xcresult、截图/附件、PR元数据快照、Kotlin对照执行临时目录及可再生编译产物/Python缓存，释放约2.14 GiB。下文原始日志路径为历史验证记录，现已清理；测试结论、失败经过及可重跑的测试/fixture仍保留。清理前后对267个已有及待提交项目文件做SHA-256核对，内容一致；随后仅补充本清理说明。Android只读副本、依赖源码缓存和此前的发布/设计/补丁资料保留。此次仅清理文件，未重新运行测试。
 
 ## 最新追加：搜索、阅读、书源 Bug 修复（2026-11-07，已按用户要求收尾）

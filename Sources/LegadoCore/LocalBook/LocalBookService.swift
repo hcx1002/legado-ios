@@ -11,7 +11,7 @@ public enum LocalBookError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .unsupportedFormat: "当前支持 TXT 和 EPUB 本地书"
+        case .unsupportedFormat: "当前支持 TXT、EPUB、PDF 和 ZIP/CBZ 本地书"
         case .oversized: "本地书超过当前配置允许的大小"
         case .unreadableEncoding: "无法识别 TXT 编码"
         case .missingFile: "本地书文件已丢失"
@@ -117,35 +117,63 @@ public struct LocalBookService: Sendable {
     }
 
     public static func supports(_ url: URL) -> Bool {
-        url.isFileURL && ["txt", "epub"].contains(url.pathExtension.lowercased())
+        url.isFileURL && ["txt", "epub", "pdf", "cbz", "zip"].contains(url.pathExtension.lowercased())
     }
 
     public func loadCover(at url: URL) throws -> Data? {
-        guard url.isFileURL, url.pathExtension.lowercased() == "epub" else { return nil }
-        try validateFile(url)
-        return try EPUBBook(url: url).coverThumbnail()
+        guard url.isFileURL else { return nil }
+        let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "epub":
+            try validateFile(url)
+            return try EPUBBook(url: url).coverThumbnail()
+        case "pdf":
+            try validateFile(url)
+            return PDFBook(url: url).coverThumbnail()
+        case "cbz", "zip":
+            try validateFile(url)
+            return try ComicArchiveBook(url: url).coverThumbnail()
+        default:
+            return nil
+        }
     }
 
     public func openFile(at url: URL) throws -> LocalBookImportReport {
         guard Self.supports(url) else { throw LocalBookError.unsupportedFormat }
-        if url.pathExtension.lowercased() == "epub" {
+        let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "epub":
             try validateFile(url)
             return try EPUBBook(url: url).report(url: url, originalName: url.lastPathComponent)
+        case "pdf":
+            try validateFile(url)
+            return try PDFBook(url: url).report(url: url, originalName: url.lastPathComponent)
+        case "cbz", "zip":
+            try validateFile(url)
+            return try ComicArchiveBook(url: url).report(url: url, originalName: url.lastPathComponent)
+        default:
+            return try openTextFile(at: url)
         }
-        return try openTextFile(at: url)
     }
 
     public func importFile(at source: URL, into directory: URL) throws -> LocalBookImportReport {
         guard Self.supports(source) else { throw LocalBookError.unsupportedFormat }
         try validateFile(source)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent(UUID().uuidString + "." + source.pathExtension.lowercased())
+        let ext = source.pathExtension.lowercased()
+        let destination = directory.appendingPathComponent(UUID().uuidString + "." + ext)
         try FileManager.default.copyItem(at: source, to: destination)
         do {
-            if source.pathExtension.lowercased() == "epub" {
+            switch ext {
+            case "epub":
                 return try EPUBBook(url: destination).report(url: destination, originalName: source.lastPathComponent)
+            case "pdf":
+                return try PDFBook(url: destination).report(url: destination, originalName: source.lastPathComponent)
+            case "cbz", "zip":
+                return try ComicArchiveBook(url: destination).report(url: destination, originalName: source.lastPathComponent)
+            default:
+                return try textFileReport(data: Data(contentsOf: destination, options: .mappedIfSafe), sourceURL: source, destination: destination)
             }
-            return try textFileReport(data: Data(contentsOf: destination, options: .mappedIfSafe), sourceURL: source, destination: destination)
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error
@@ -231,9 +259,20 @@ public struct LocalBookService: Sendable {
     }
 
     public func loadChapters(book: Book) throws -> ChapterListReport {
-        if let url = URL(string: book.bookUrl), url.isFileURL, url.pathExtension.lowercased() == "epub" {
-            try validateFile(url)
-            return try .init(chapters: EPUBBook(url: url).chapters(book: book))
+        if let url = URL(string: book.bookUrl), url.isFileURL {
+            switch url.pathExtension.lowercased() {
+            case "epub":
+                try validateFile(url)
+                return try .init(chapters: EPUBBook(url: url).chapters(book: book))
+            case "pdf":
+                try validateFile(url)
+                return try .init(chapters: PDFBook(url: url).chapters(book: book))
+            case "cbz", "zip":
+                try validateFile(url)
+                return try .init(chapters: ComicArchiveBook(url: url).chapters(book: book))
+            default:
+                break
+            }
         }
         let decoded = try read(book)
         let selectionVolumeState = TxtVolumeState()
@@ -340,9 +379,20 @@ public struct LocalBookService: Sendable {
     }
 
     public func loadContent(book: Book, chapter: BookChapter) throws -> ChapterContentReport {
-        if let url = URL(string: book.bookUrl), url.isFileURL, url.pathExtension.lowercased() == "epub" {
-            try validateFile(url)
-            return try EPUBBook(url: url).content(chapter: chapter)
+        if let url = URL(string: book.bookUrl), url.isFileURL {
+            switch url.pathExtension.lowercased() {
+            case "epub":
+                try validateFile(url)
+                return try EPUBBook(url: url).content(chapter: chapter)
+            case "pdf":
+                try validateFile(url)
+                return try PDFBook(url: url).content(chapter: chapter)
+            case "cbz", "zip":
+                try validateFile(url)
+                return try ComicArchiveBook(url: url).content(chapter: chapter)
+            default:
+                break
+            }
         }
         guard let url = URL(string: book.bookUrl), url.isFileURL,
               FileManager.default.fileExists(atPath: url.path) else { throw LocalBookError.missingFile }

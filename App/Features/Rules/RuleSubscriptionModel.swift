@@ -55,7 +55,7 @@ final class RuleSubscriptionModel: ObservableObject {
         for id in ids {
             guard !Task.isCancelled else { return }
             guard let index = values.firstIndex(where: { $0.id == id }),
-                  values[index].autoUpdate, values[index].type != 1,
+                  values[index].autoUpdate,
                   values[index].update <= now else { continue }
             let elapsedHours = (now - max(values[index].update, 0)) / 3_600_000
             guard Int64(max(values[index].updateInterval, 0)) <= elapsedHours else { continue }

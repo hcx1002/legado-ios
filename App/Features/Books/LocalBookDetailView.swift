@@ -37,6 +37,7 @@ struct LocalBookDetailView: View {
     @State private var showsTableOfContents = false
     @State private var showsRemoveConfirmation = false
     @State private var showsTocRule = false
+    @State private var showsBookEditor = false
 
     private var currentBook: Book { library.books.first { $0.bookUrl == book.bookUrl } ?? book }
 
@@ -112,6 +113,7 @@ struct LocalBookDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("全部目录", systemImage: "list.bullet") { showsTableOfContents = true }
+                    Button("编辑书籍信息", systemImage: "pencil") { showsBookEditor = true }
                     if URL(string: book.bookUrl)?.pathExtension.lowercased() == "txt" {
                         Button("重新分章", systemImage: "list.bullet.indent") { showsTocRule = true }
                     }
@@ -122,6 +124,11 @@ struct LocalBookDetailView: View {
         }
         .task(id: book) { await model.load(book: book) }
         .sheet(isPresented: $showsTocRule) { LocalBookTocRuleView(book: book) }
+        .sheet(isPresented: $showsBookEditor) {
+            BookInfoEditView(book: book) { updated in
+                _ = await library.addOrUpdate(updated)
+            }
+        }
         .fullScreenCover(isPresented: $showsTableOfContents) {
             LocalBookTableOfContentsView(book: book, chapters: model.chapters)
         }

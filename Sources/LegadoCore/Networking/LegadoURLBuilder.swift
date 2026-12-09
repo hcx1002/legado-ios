@@ -342,6 +342,14 @@ public struct LegadoURLBuilder: Sendable {
         try renderResult(template, context: context, baseURL: nil).text
     }
 
+    func renderText(
+        _ template: String,
+        context: URLTemplateContext = .init(),
+        baseURL: URL? = nil
+    ) throws -> String {
+        try renderResult(template, context: context, baseURL: baseURL).text
+    }
+
     private func renderResult(
         _ template: String,
         context: URLTemplateContext,

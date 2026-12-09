@@ -650,7 +650,7 @@ public struct SourceRateWindow: Sendable, Equatable {
 }
 
 public actor SourceNetworkPolicy {
-    public static let shared = SourceNetworkPolicy()
+    public static let shared = SourceNetworkPolicy(persistentCookieStore: .shared)
 
     private struct StoredCookie: Sendable {
         var name: String
@@ -664,8 +664,15 @@ public actor SourceNetworkPolicy {
     private var windows: [String: SourceRateWindow] = [:]
     private var cookies: [String: [StoredCookie]] = [:]
     private let javaScript: JavaScriptRuleEvaluator
+    private let persistentCookieStore: LegadoCookieStore?
 
-    public init(javaScript: JavaScriptRuleEvaluator = .init()) { self.javaScript = javaScript }
+    public init(
+        javaScript: JavaScriptRuleEvaluator = .init(),
+        persistentCookieStore: LegadoCookieStore? = nil
+    ) {
+        self.javaScript = javaScript
+        self.persistentCookieStore = persistentCookieStore
+    }
 
     public func execute(
         _ prepared: PreparedRequest,
@@ -674,7 +681,30 @@ public actor SourceNetworkPolicy {
         timeout: TimeInterval,
         webViewExecutor: (any SourceWebViewRequestExecuting)? = nil,
         snapshotRecorder: (any DifferentialSnapshotRecording)? = nil,
-        snapshotStage: DifferentialStage = .debug
+        snapshotStage: DifferentialStage = .debug,
+        allowLoginCheck: Bool = true
+    ) async throws -> HTTPResponse {
+        try await executeInternal(
+            prepared,
+            source: source,
+            transport: transport,
+            timeout: timeout,
+            webViewExecutor: webViewExecutor,
+            snapshotRecorder: snapshotRecorder,
+            snapshotStage: snapshotStage,
+            allowLoginCheck: allowLoginCheck
+        )
+    }
+
+    private func executeInternal(
+        _ prepared: PreparedRequest,
+        source: BookSource,
+        transport: any HTTPTransport,
+        timeout: TimeInterval,
+        webViewExecutor: (any SourceWebViewRequestExecuting)?,
+        snapshotRecorder: (any DifferentialSnapshotRecording)?,
+        snapshotStage: DifferentialStage,
+        allowLoginCheck: Bool
     ) async throws -> HTTPResponse {
         try await acquire(source: source)
         if prepared.url.scheme?.lowercased() == "data", !prepared.useWebView {
@@ -744,8 +774,26 @@ public actor SourceNetworkPolicy {
                     throw HTTPClientError.statusResponse(response)
                 }
                 if source.enabledCookieJar == true { captureCookies(response: response, sourceID: source.id) }
-                let transformed = try await transformBodyIfNeeded(response, prepared: prepared, source: source)
-                await snapshotRecorder?.record(stage: snapshotStage, sourceID: source.id, prepared: prepared, rawResponse: response, response: transformed, timeout: timeout)
+                let checked = try await applyLoginCheckIfNeeded(
+                    response: response,
+                    prepared: prepared,
+                    source: source,
+                    allowLoginCheck: allowLoginCheck
+                )
+                if checked.rebuildRequest, allowLoginCheck {
+                    return try await executeInternal(
+                        prepared,
+                        source: source,
+                        transport: transport,
+                        timeout: timeout,
+                        webViewExecutor: webViewExecutor,
+                        snapshotRecorder: snapshotRecorder,
+                        snapshotStage: snapshotStage,
+                        allowLoginCheck: false
+                    )
+                }
+                let transformed = try await transformBodyIfNeeded(checked.response, prepared: prepared, source: source)
+                await snapshotRecorder?.record(stage: snapshotStage, sourceID: source.id, prepared: prepared, rawResponse: checked.response, response: transformed, timeout: timeout)
                 return transformed
             } catch is CancellationError {
                 throw CancellationError()
@@ -754,6 +802,35 @@ public actor SourceNetworkPolicy {
                 if case HTTPClientError.statusResponse(let response) = error,
                    source.enabledCookieJar == true {
                     captureCookies(response: response, sourceID: source.id)
+                }
+                if case HTTPClientError.statusResponse(let errResponse) = error,
+                   allowLoginCheck,
+                   let checkScript = source.loginCheckJs?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !checkScript.isEmpty {
+                    if let recovered = try? await applyLoginCheckIfNeeded(
+                        response: errResponse,
+                        prepared: prepared,
+                        source: source,
+                        allowLoginCheck: true
+                    ) {
+                        if recovered.rebuildRequest {
+                            return try await executeInternal(
+                                prepared,
+                                source: source,
+                                transport: transport,
+                                timeout: timeout,
+                                webViewExecutor: webViewExecutor,
+                                snapshotRecorder: snapshotRecorder,
+                                snapshotStage: snapshotStage,
+                                allowLoginCheck: false
+                            )
+                        }
+                        if (200...299).contains(recovered.response.statusCode) {
+                            let transformed = try await transformBodyIfNeeded(recovered.response, prepared: prepared, source: source)
+                            await snapshotRecorder?.record(stage: snapshotStage, sourceID: source.id, prepared: prepared, rawResponse: recovered.response, response: transformed, timeout: timeout)
+                            return transformed
+                        }
+                    }
                 }
                 guard case HTTPClientError.statusResponse = error, attempt + 1 < attempts else { break }
             }
@@ -879,6 +956,113 @@ public actor SourceNetworkPolicy {
         throw lastError
     }
 
+    private nonisolated func applyLoginCheckIfNeeded(
+        response: HTTPResponse,
+        prepared: PreparedRequest,
+        source: BookSource,
+        allowLoginCheck: Bool
+    ) async throws -> (response: HTTPResponse, rebuildRequest: Bool) {
+        guard allowLoginCheck,
+              let rawScript = source.loginCheckJs?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawScript.isEmpty else {
+            return (response, false)
+        }
+        var script = rawScript
+        if script.lowercased().hasPrefix("@js:") {
+            script = String(script.dropFirst(4))
+        } else if script.lowercased().hasPrefix("<js>"), script.lowercased().hasSuffix("</js>") {
+            script = String(script.dropFirst(4).dropLast(5))
+        }
+
+        let headersJSON = response.headers.mapValues(JSONValue.string)
+        let input = JSONValue.object([
+            "code": .number(Double(response.statusCode)),
+            "body": .string(response.decodedText),
+            "headers": .object(headersJSON),
+            "url": .string(response.finalURL.absoluteString)
+        ])
+        let wrapped = """
+        (function () {
+          var raw = result;
+          var rebuildRequest = false;
+          function header(name) {
+            var wanted = String(name).toLowerCase();
+            for (var key in raw.headers) if (key.toLowerCase() === wanted) return raw.headers[key];
+            return null;
+          }
+          var strResp = {
+            url: raw.url,
+            body: raw.body,
+            code: function () { return raw.code; },
+            statusCode: function () { return raw.code; },
+            header: header,
+            headers: function () { return { get: header }; },
+            raw: {
+              code: function () { return raw.code; },
+              header: header,
+              headers: function () { return { get: header }; }
+            }
+          };
+          result = strResp;
+          java.ruleUrl = raw.url;
+          java.initUrl = function () { rebuildRequest = true; return strResp; };
+          java.getStrResponse = function () { rebuildRequest = true; return strResp; };
+          java.getResponse = function () { rebuildRequest = true; return strResp; };
+          var out = (function () {
+            \(script)
+          })();
+          var nextBody = null;
+          var nextCode = raw.code;
+          if (typeof out === 'string') {
+            nextBody = out;
+          } else if (out && typeof out === 'object') {
+            if (typeof out.body === 'string' && out.body !== raw.body) nextBody = out.body;
+            if (typeof out.code === 'function') {
+              var c = Number(out.code());
+              if (!isNaN(c)) nextCode = c;
+            } else if (typeof out.code === 'number') {
+              nextCode = out.code;
+            }
+          }
+          return {
+            rebuildRequest: rebuildRequest,
+            body: nextBody,
+            code: nextCode
+          };
+        })()
+        """
+        let eval = try await javaScript.evaluateAsync(
+            script: wrapped,
+            result: input,
+            executionContext: .init(
+                variables: prepared.variables,
+                baseURL: response.finalURL.absoluteString,
+                key: prepared.key,
+                page: prepared.page,
+                source: source,
+                book: prepared.book,
+                chapter: prepared.chapter,
+                rssArticle: prepared.rssArticle
+            )
+        )
+        var updated = response
+        var shouldRebuild = false
+        if case .object(let obj) = eval.value {
+            if case .bool(let flag)? = obj["rebuildRequest"] {
+                shouldRebuild = flag
+            }
+            if case .string(let newBody)? = obj["body"] {
+                updated.data = Data(newBody.utf8)
+                updated.requestedCharset = "utf-8"
+            }
+            if case .number(let newCode)? = obj["code"] {
+                updated.statusCode = Int(newCode)
+            }
+        }
+        updated.requestVariables = eval.variables
+        return (updated, shouldRebuild)
+    }
+
     private nonisolated func transformBodyIfNeeded(
         _ original: HTTPResponse,
         prepared: PreparedRequest,
@@ -924,7 +1108,10 @@ public actor SourceNetworkPolicy {
                 && path.hasPrefix(cookie.path)
                 && (!cookie.secure || url.scheme?.lowercased() == "https")
         }
-        return values.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+        let inMemory = values.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+        guard let persistentCookieStore else { return inMemory }
+        let persisted = persistentCookieStore.cookieHeader(for: url.absoluteString)
+        return mergeCookieHeaders(persisted, inMemory)
     }
 
     public func setCookieHeader(_ header: String, sourceID: String, url: URL) {
@@ -933,9 +1120,13 @@ public actor SourceNetworkPolicy {
             guard pair.count == 2 else { continue }
             upsert(.init(name: pair[0].trimmingCharacters(in: .whitespaces), value: pair[1], domain: url.host ?? "", path: "/", expiresAt: nil, secure: url.scheme == "https"), sourceID: sourceID)
         }
+        persistentCookieStore?.setCookie(header, for: url.absoluteString)
     }
 
-    public func removeCookies(sourceID: String) { cookies[sourceID] = nil }
+    public func removeCookies(sourceID: String) {
+        cookies[sourceID] = nil
+        persistentCookieStore?.removeCookies(for: sourceID)
+    }
 
     private func acquire(source: BookSource) async throws {
         guard let limit = SourceRateLimit(rawValue: source.concurrentRate) else { return }

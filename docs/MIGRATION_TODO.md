@@ -6,6 +6,59 @@
 
 Android 路径以固定提交 `8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c` 下 `app/src/main/java/io/legado/app/` 为根；Swift Core 文件位于 `Sources/LegadoCore/`，页面模型位于 `App/Features/`。本文件 ID 为持久标识，沿用初始化编号；代理内部编号以此表为准。
 
+## 阶段 6：书源能力全面补齐（2026-12-07）
+
+| ID | 优先级 | Android 源码 | Swift 源码 | 问题与实施方案 | 状态 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| PHASE6-COOKIE | P1 | help/http/CookieStore.kt | Sources/LegadoCore/Networking/HTTPClient.swift | 修复 `SourceNetworkPolicy.shared` 仅读内存 Cookie 导致重启丢登录态的问题，读写删统一同步持久化 `LegadoCookieStore.shared` | 已验证：BookSourceHardeningTests + 603 项全量通过 + iOS 模拟器构建通过 |
+| PHASE6-LOGINCHECK | P1 | model/analyzeRule/AnalyzeUrl.kt（loginCheckJs） | Sources/LegadoCore/Networking/HTTPClient.swift、TTS/HttpTTSService.swift | 常规书源请求正常与异常响应统一执行 `loginCheckJs`（支持响应改写与 `java.initUrl()` 单次重试），避免与 `HttpTTSService` 重复触发 | 已验证：BookSourceHardeningTests + SourceNetworkPolicyTests + 603 项全量通过 + iOS 模拟器构建通过 |
+| PHASE6-IMGDECODE | P1 | model/ImageProvider.kt、ui/widget/image/CoverImageView.kt | Sources/LegadoCore/Book/ChapterImages.swift、App/DesignSystem.swift、BookDetailView.swift、ExploreView.swift、Sync/WebReaderServer.swift | 实现 `ImageDecodeService` 支持 `ruleContent.imageDecode` 与 `coverDecodeJs` JS 字节解密（兼容表达式与 `return` 脚本及大图输出上限），接入阅读器、封面视图与 Web 端 `/cover` | 已验证：BookSourceHardeningTests + 603 项全量通过 + iOS 模拟器构建通过；复杂第三方加密漫画图床待实机联调 |
+| PHASE6-CHECK | P1 | service/CheckSourceService.kt | Sources/LegadoCore/Debugging/BookSourceCheckService.swift、App/Features/Sources/SourceDebugView.swift | 升级批量书源校验为搜索/发现/详情/目录/正文 5 阶段校验，支持书源自带 `checkKeyWord`、每源超时、自动写回 `respondTime` 与失效分组标签 | 已验证：BookSourceHardeningTests + 603 项全量通过 + iOS 模拟器构建通过 |
+| PHASE6-SRC-UI | P2 | ui/book/source/manage/BookSourceActivity.kt | App/Features/Sources/{SourceLibraryModel,SourceManagementView}.swift | 书源管理新增状态筛选、单源/批量 JSON 导出与复制、置顶/置底、多选反选与批量开关发现 | 已验证：603 项全量通过 + iOS 模拟器构建通过 |
+
+## 阶段 5：局域网 Web 电脑阅读器与 Wi-Fi 传书服务（2026-12-07）
+
+| ID | 优先级 | Android 源码 | Swift 源码 | 问题与实施方案 | 状态 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| PHASE5-WEB-READER | P1 | web/HttpServer.kt、api/controller/BookController.kt、service/WebService.kt | Sources/LegadoCore/Sync/{WebReaderServer,WebReaderFrontend}.swift、App/Features/Sync/WebServiceView.swift、App/RootTabView.swift、App/Info.plist | 基于 `Network.framework` 实现局域网 HTTP 阅读与 Wi-Fi 传书服务（含内置无外链桌面 Web 阅读器 SPA、书架/目录/正文/进度同步、全网搜书、multipart 传书及 iOS 端二维码/端口/常亮控制）；按需求略过写源/调试 WebSocket | 已验证：Phase5WebServerTests（真实本地环回 HTTP 全链路）+ 599 项全量通过 + iOS 模拟器构建通过；跨设备真机 Wi-Fi 实测待补 |
+
+## 阶段 4：本地 PDF、ZIP/CBZ 压缩包、漫画缩放翻页与听书播放器（2026-12-07）
+
+| ID | 优先级 | Android 源码 | Swift 源码 | 问题与实施方案 | 状态 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| PHASE4-PDF | P1 | model/localBook/PdfFile.kt | Sources/LegadoCore/LocalBook/PDFBook.swift、LocalBookService.swift、App/Features/Reader/PDFReaderView.swift、ReaderView.swift | 基于系统 `PDFKit` 实现 PDF 导入、大纲/页目录、缩略图封面与原生阅读器（缩放、连续/单页/双页、反色、文档搜索与进度保存） | 已验证：Phase4FeaturesTests + 598 项全量通过 + iOS 模拟器构建通过；大体积/扫描 PDF 实机联调待补 |
+| PHASE4-ARCHIVE | P1 | model/localBook/LocalBook.kt（importArchiveFile）、ui/book/import | Sources/LegadoCore/LocalBook/ComicArchiveBook.swift、ChapterImages.swift、BookLibraryModel.swift | 支持 `.cbz`/`.zip` 漫画按子目录分话并经 `legado-zip://` 流式加载，支持 `.zip` 内嵌 TXT/EPUB/PDF 自动解包导入 | 已验证：Phase4FeaturesTests + 598 项全量通过 + iOS 模拟器构建通过 |
+| PHASE4-COMIC-UX | P2 | ui/book/read/page/*（漫画缩放/双页/滤镜） | App/Features/Reader/ReaderComicView.swift、ReaderView.swift | 条漫模式新增双指/双击缩放与前方 2 页预加载；新增横向翻页/日漫右翻左模式（支持横屏双页并排与单页缩放）及护眼暗色滤镜 | 已验证：iOS 模拟器构建通过 + 598 项全量通过；真机横屏手势体验待实机验证 |
+| PHASE4-AUDIO | P1 | model/AudioPlay.kt、service/AudioPlayService.kt、ui/book/audio/* | Sources/LegadoCore/Book/AudioBookService.swift、App/Features/Reader/AudioBookPlayerView.swift、ReaderView.swift | 实现听书书源（`bookSourceType == 1`）直链/规则音频流解析与原生 `AVPlayer` 后台播放器（锁屏控制、倍速、定时、目录与毫秒进度保存） | 已验证：Phase4FeaturesTests + 598 项全量通过 + iOS 模拟器构建通过；真实听书源与真机锁屏联调待补 |
+
+## 阶段 3：TTF 反爬、高频 JS 扩展、验证码/付费回调、动态发现控件与搜索范围（2026-12-07）
+
+| ID | 优先级 | Android 源码 | Swift 源码 | 问题与实施方案 | 状态 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| PHASE3-TTF | P1 | model/analyzeRule/QueryTTF.java、help/JsExtensions.kt | Sources/LegadoCore/RuleEngine/QueryTTF.swift、JavaScriptRuleEvaluator.swift | 纯 Swift 实现 TrueType 表解析与字形轮廓签名映射，暴露 `java.queryTTF`/`queryBase64TTF`/`replaceFont` | 已验证：Phase3FeaturesTests（合成二进制 TTF 还原）+ 594 项全量通过 + iOS 模拟器构建通过；复杂第三方实站字库待实机联调 |
+| PHASE3-JS-EXT | P1 | help/JsExtensions.kt | Sources/LegadoCore/RuleEngine/JavaScriptExtensionsSupport.swift、JavaScriptRuleEvaluator.swift | 补齐 `toNumChapter`/`htmlFormat`/`cacheFile`/`importScript`/`downloadFile`/`readTxtFile`/`unzipFile`/`getZipStringContent`/`getZipByteArrayContent`/`webView*`/`reLoginView`/`refreshContent`/`refreshBookToc` | 已验证：Phase3FeaturesTests + 594 项全量通过 + iOS 模拟器构建通过 |
+| PHASE3-CAPTCHA-PAY | P1 | ui/widget/dialog/VerificationCodeDialog.kt、ui/book/read/ReadBookActivity.kt、model/SourceCallBack.kt | App/Features/Sources/SourceLoginView.swift、Sources/LegadoCore/Book/SourceActionService.swift、App/Features/Reader/ReaderView.swift | 原生验证码弹窗接入 `java.getVerificationCode`；落地 `payAction` 与 `callBackJs` 阅读器入口与回调（关联 NET-013） | 已验证：Phase3FeaturesTests + 594 项全量通过 + iOS 模拟器构建通过；实机弹窗与第三方付费源联调待补 |
+| PHASE3-EXPLORE-CTRL | P1 | data/entities/rule/ExploreKind.kt、ui/main/explore/ExploreAdapter.kt | Sources/LegadoCore/Domain/ExploreKind.swift、BookExploreService.swift、App/Features/Explore/ExploreSourceViewModel.swift、ExploreView.swift | 保留并渲染 `text`/`button`/`select`/`toggle` 动态发现控件，支持 `infoMap` 脚本执行与 `refreshExplore`（关联 SEARCH-006） | 已验证：Phase3FeaturesTests + 594 项全量通过 + iOS 模拟器构建通过 |
+| PHASE3-SEARCH-SCOPE | P2 | ui/book/search/SearchScope.kt、SearchScopeDialog.kt | App/RootTabView.swift | 搜索页新增顶部快捷范围栏与精准开关，`searchScope` 分组持久化（单源不持久化），切换范围自动重搜 | 已验证：iOS 模拟器构建通过 + 594 项全量通过 |
+
+## 阶段 2：简繁、词典、全书搜索、书架/书籍增强、图文与 EPUB 导出（2026-12-07）
+
+| ID | 优先级 | Android 源码 | Swift 源码 | 问题与实施方案 | 状态 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| PHASE2-ZH | P1 | ui/book/read/config/ChineseConverter.kt、utils/ChineseUtils.kt | Sources/LegadoCore/Book/ChineseConverter.swift、ContentSanitizer.swift、JavaScriptRuleEvaluator.swift、ReaderViewModel.swift、ReaderView.swift | 实现繁简/简繁转换（跳过 img 标记），接入阅读器与 JS `java.t2s`/`java.s2t` | 已验证：Phase2FeaturesTests + 588 项全量通过 + iOS 模拟器构建通过 |
+| PHASE2-DICT | P1 | data/entities/DictRule.kt、ui/dict/* | Sources/LegadoCore/Book/DictRuleService.swift、ConfigurationRepositories.swift、LegadoDatabase.swift、App/Features/Rules/DictRuleManagementView.swift | 实现词典规则存储/导入/备份/管理 UI 与阅读页查词弹窗 | 已验证：Phase2FeaturesTests（模拟 HTTP + 备份恢复）+ 588 项全量通过 + iOS 模拟器构建通过 |
+| PHASE2-SEARCH-EDIT | P1 | ui/book/searchContent/*、ui/book/read/EffectiveReplacesDialog.kt | Sources/LegadoCore/Book/BookContentSearchService.swift、ReaderViewModel.swift、ReaderView.swift | 升级正文搜索为本章/全书双模式；新增本章生效净化规则列表与快捷开关 | 已验证：Phase2FeaturesTests + 588 项全量通过 + iOS 模拟器构建通过 |
+| PHASE2-BOOK-SHELF | P1 | ui/book/info/edit/*、ui/book/changecover/*、ui/book/changesource/ChangeChapterSourceDialog.kt、ui/book/manage/* | App/Features/Books/BookManagementExtrasView.swift、BookLibraryModel.swift、BookDetailView.swift、LocalBookDetailView.swift、RootTabView.swift | 新增书籍信息编辑、多书源换封面、单章换源和书架批量管理 | 已验证：iOS 模拟器构建通过 + 588 项全量通过 |
+| PHASE2-IMG-EPUB | P1 | ui/book/read/page/entities/column/ImageColumn.kt、service/ExportBookService.kt | App/Features/Reader/ReaderSupport.swift、ReaderView.swift、Sources/LegadoCore/LocalBook/LocalFileService.swift、FileManagementView.swift | 补齐网络小说内嵌远程图片异步加载渲染（CONTENT-006）及标准 EPUB 导出 | 已验证：Phase2FeaturesTests（导出 EPUB 经 LocalBookService 回读通过）+ 588 项全量通过 + iOS 模拟器构建通过 |
+
+## 阶段 1：RSS 入口、WebDAV 备份同步、一键/口令导入（2026-12-07）
+
+| ID | 优先级 | Android 源码 | Swift 源码 | 问题与实施方案 | 状态 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| PHASE1-RSS | P1 | ui/main/MainActivity.kt、ui/rss/subscription/RuleSubActivity.kt | App/RootTabView.swift、OtherSettingsView.swift、RuleSubscriptionView.swift、RuleSubscriptionModel.swift | 开放“订阅”底部标签页（支持 showRss 开关与启动页）、设置页入口，并放开规则订阅中的 RSS 源类型与自动更新 | 已验证：RuleSubscriptionRegressionTests + 584 项全量通过 + iOS 模拟器构建通过 |
+| PHASE1-WEBDAV | P1 | lib/webdav/*、help/AppWebDav.kt、help/storage/{Backup,Restore,BackupAES}.kt、model/remote/RemoteBookWebDav.kt | Sources/LegadoCore/Sync/{WebDAVClient,BackupService}.swift、App/Features/Sync/{WebDAVSyncModel,BackupSyncView}.swift、BookLibraryModel.swift、LegadoApp.swift | 实现 WebDAV 客户端、本地/云端 ZIP 备份与恢复（兼容 Android 备份及 servers.json AES 解密）、阅读进度同步与远程 WebDAV 书库 | 已验证：WebDAVBackupTests（含模拟 WebDAV/AES/进度同步/远程书库）+ 584 项全量通过 + iOS 模拟器构建通过；真实云盘实测待补 |
+| PHASE1-IMPORT | P1 | ui/association/{OnLineImportActivity,BaseAssociationViewModel}.kt、utils/StringUtils.kt（toShibboleth/unShibboleth） | Sources/LegadoCore/Import/{ShareCodeCodec,RuleImportInput}.swift、App/LegadoApp.swift、RSSLibraryModel.swift | 补全 legado://import/* 全路径路由、.txt/.json 本地打开、自动类型识别、Sigma 口令编解码与可选剪贴板识别 | 已验证：ShareCodeAndDeepLinkTests + 584 项全量通过 + iOS 模拟器构建通过；外部 App 唤起实测待补 |
+
 ## 追加：搜索、阅读、书源具体 Bug（2026-11-07）
 
 | ID | 优先级 | 线索 / Android 源码 | Swift 源码 | 问题与修复方案 | 状态 / 验证 |
@@ -60,10 +113,10 @@ Android 路径以固定提交 `8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c` 下 `ap
 | NET-010 | P2 | model/webBook/WebBook.kt:198、296、395 | NetworkBookService.swift、SearchBook.swift | 缺 infoHtml/tocHtml 缓存复用，打开详情仍重复请求；设计响应生命周期/失效策略后迁移 | 已定位，未实现/未验证 |
 | NET-011 | P1 | model/webBook/BookContent.kt:136 | NetworkBookService.swift、Reader/* | 音视频副文 URL 下载及歌词/弹幕处理缺失，当前只保留原值；须结合完整媒体模块迁移 | 已定位，未实现/未验证 |
 | NET-012 | P2 | model/webBook/BookContent.kt:183 | NetworkBookService.swift、ReaderViewModel.swift、BookChapterRepository.swift | 正文 title 仅临时显示，未回写章节仓库/标题图；需明确标题来源和缓存更新事务 | 已定位，未实现/未验证 |
-| NET-013 | P1 | ui/book/read/ReadBookActivity.kt:1289、model/SourceCallBack.kt | Reader/*、RuleEngine/JavaScriptRuleEvaluator.swift | payAction/callBackJs 缺少完整入口/业务桥接；先追踪认证、操作结果和生命周期 | 已定位，未实现/未验证 |
+| NET-013 | P1 | ui/book/read/ReadBookActivity.kt:1289、model/SourceCallBack.kt | Sources/LegadoCore/Book/SourceActionService.swift、App/Features/Reader/ReaderView.swift | payAction/callBackJs 补齐执行服务与阅读器解锁/生命周期回调（startRead/endRead） | 阶段 3 已落地并验证（Phase3FeaturesTests + 594 项通过 + 模拟器构建通过）；真实付费书源与自定义按钮回调待实机联调 |
 | SHELF-008 | P1 | data/entities/Book.kt、data/dao/BookDao.kt | Domain/LibraryModels.swift、BookLibraryModel.swift | Android type 是位标志，iOS 存 sourceType；音视频/更新失败/临时书系统分组未等价，禁止直接套掩码 | 已定位，需兼容旧存储方案，未执行破坏性迁移 |
 | SHELF-009 | P2 | ui/main/MainViewModel.kt、data/entities/Book.kt simulatedTotalChapterNum | BookUpdateCoordinator.swift、BookLibraryModel.swift | 模拟阅读、更新失败状态/回调等仍缺失；与 NET-007/013 协同检查 | 已定位，未实现/未验证 |
-| SEARCH-006 | P1 | ui/main/explore/ExploreAdapter.kt（动态分类控件及 infoMap） | Domain/ExploreKind.swift、Explore/ExploreSourceViewModel.swift | text/button/select 等动态发现控件被过滤，只支持 URL；需要实际状态/变量/请求交互迁移 | 已定位，未实现/未验证 |
+| SEARCH-006 | P1 | ui/main/explore/ExploreAdapter.kt（动态分类控件及 infoMap） | Domain/ExploreKind.swift、BookExploreService.swift、Explore/ExploreSourceViewModel.swift、ExploreView.swift | 保留并渲染 text/button/select/toggle 动态发现控件，支持 infoMap 持久化、JS action 与 refreshExplore 刷新 | 阶段 3 已落地并验证（Phase3FeaturesTests + 594 项通过 + 模拟器构建通过）；复杂第三方动态发现源待实机联调 |
 | SEARCH-007 | P2 | help/book/BookHelp.kt formatBookName/formatBookAuthor、model/webBook/BookList.kt | BookSearchService.swift、BookExploreService.swift、NetworkBookService.swift | 书名/作者/字数格式化尚未逐项对齐；不能只用名称清理猜测等价 | 待完整追踪/未验证 |
 | RSS-004 | P1 | model/analyzeRule/AnalyzeRule.kt evalJS | RuleEngine/RuleEngine.swift、JavaScriptRuleEvaluator.swift、RSSService.swift | 补真实rssArticle字段/变量对象，贯通请求与正文规则；持久化绑定原条目身份避免串改 | 已验证：101 项定向与 1 项异常回归；真实文章/变量对象、请求→正文→持久化贯通，原条目主键固定；已纳入第二轮完整508项及iOS29项回归 |
 | AUDIT-REMAINING | P1 | 见 MIGRATION_AUDIT.md 对应表 | 见 MIGRATION_AUDIT.md 对应表 | 本地格式、媒体、书源登录、订阅、备份/远程服务、全文规则引擎、设置等还需真实调用链审计 | 未完成，不属于本轮“已验证”范围 |
@@ -87,4 +140,4 @@ Android 路径以固定提交 `8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c` 下 `ap
 | RSS-006 | P1 | model/analyzeRule/AnalyzeRule.kt:290–360 | RuleEngine/JavaScriptRuleEvaluator.swift | 嵌套规则原先捕获旧context且丢弃修改；复用同步核心，补四种提取入口、最新状态、逐项替换、取消与异常传播 | 已验证：大栈有限线程池、异常重入保护、逐项替换/取消/嵌套回写，定向101项及完整508项/iOS29项通过；只读元素接口有限 |
 
 | RULE-001 | P2 | model/analyzeRule/AnalyzeRule.kt getElement/getElements、Jsoup 元素调用 | RuleEngine/JavaScriptRuleEvaluator.swift 元素包装 | 已补读取接口，完整可变DOM/全部Jsoup方法尚未迁移；逐方法追踪实际书源用法后扩展，不能用现有包装宣称完整Jsoup等价 | 已定位/未实现部分/未验证 |
-| LOCAL-006 | P1 | model/localBook/LocalBook.kt getChapterList/importArchiveFile | LocalBook/LocalBookService.swift | Android PDF/MOBI/UMD/压缩包格式没有对应完整iOS入口和解析链，当前仅TXT/EPUB；需独立设计及样本验证，不属于iOS系统不可能实现的限制 | 已定位/待专项迁移 |
+| LOCAL-006 | P1 | model/localBook/LocalBook.kt getChapterList/importArchiveFile | LocalBook/PDFBook.swift、ComicArchiveBook.swift、LocalBookService.swift、Reader/PDFReaderView.swift | 阶段 4 已落地 PDF（PDFKit）与 ZIP/CBZ（漫画归档 + 打包 TXT/EPUB/PDF 解包）完整导入与阅读链；MOBI/UMD/AZW3/RAR/7z 等小众旧格式按需求忽略 | 阶段 4 已验证 PDF 与 ZIP/CBZ（Phase4FeaturesTests + 598 项通过 + 模拟器构建通过）；MOBI/UMD 明确不迁入 |

@@ -148,7 +148,8 @@ public actor HttpTTSService {
                     prepared,
                     source: source,
                     transport: transport,
-                    timeout: 300
+                    timeout: 300,
+                    allowLoginCheck: false
                 )
                 if try evaluateLoginCheckIfNeeded(engine: engine, source: source, response: response) {
                     let rebuilt = try urlBuilder.prepare(
@@ -160,7 +161,8 @@ public actor HttpTTSService {
                         rebuilt,
                         source: source,
                         transport: transport,
-                        timeout: 300
+                        timeout: 300,
+                        allowLoginCheck: false
                     )
                 }
                 let contentType = response.headers.first {
@@ -182,7 +184,8 @@ public actor HttpTTSService {
                         rebuilt,
                         source: source,
                         transport: transport,
-                        timeout: 300
+                        timeout: 300,
+                        allowLoginCheck: false
                     )
                     let contentType = Self.contentType(from: recovered.headers)
                     try validateContentType(engine: engine, response: recovered, contentType: contentType)

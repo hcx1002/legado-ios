@@ -60,12 +60,19 @@ enum BookshelfSort: Int, CaseIterable, Identifiable {
 final class BookLibraryModel: ObservableObject {
     @Published private(set) var books: [Book] = []
     @Published private(set) var groups: [BookGroup] = []
+    @Published private(set) var hasLoaded = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var updateMessage: String?
     @Published private(set) var isCheckingUpdates = false
 
+    private struct LaunchSnapshot: Codable, Sendable {
+        let books: [Book]
+        let groups: [BookGroup]
+    }
+
     private let repository: any BookRepository
     private let localDirectory: URL
+    private let snapshotURL: URL?
     let localFiles: LocalFileService
     private let localService = LocalBookService.live()
     private let txtTocRuleRepository: SQLiteConfigurationRepository?
@@ -85,6 +92,8 @@ final class BookLibraryModel: ObservableObject {
     private var deletingGroupIDs: Set<Int64> = []
     private var sourceSwitchSaveTask: Task<Bool, Never>?
     private var loadGeneration = 0
+    private let webDAVProgressSyncEnabled: Bool
+    private var webDAVUploadTasks: [String: Task<Void, Never>] = [:]
 
     init(
         repository: any BookRepository,
@@ -94,10 +103,14 @@ final class BookLibraryModel: ObservableObject {
         groupRepository: any BookGroupRepository = InMemoryBookGroupRepository(),
         chapterCache: ChapterContentCache = .live(),
         progressDefaults: UserDefaults = .standard,
-        txtTocRuleRepository: SQLiteConfigurationRepository? = nil
+        txtTocRuleRepository: SQLiteConfigurationRepository? = nil,
+        webDAVProgressSyncEnabled: Bool = false,
+        snapshotURL: URL? = nil,
+        initialBooks: [Book]? = nil
     ) {
         self.repository = repository
         self.localDirectory = localDirectory ?? FileManager.default.temporaryDirectory.appendingPathComponent("LegadoLocalBooks")
+        self.snapshotURL = snapshotURL
         localFiles = LocalFileService(directory: self.localDirectory)
         self.updateCoordinator = updateCoordinator
         self.chapterRepository = chapterRepository
@@ -105,19 +118,35 @@ final class BookLibraryModel: ObservableObject {
         self.groupRepository = groupRepository
         self.progressDefaults = progressDefaults
         self.txtTocRuleRepository = txtTocRuleRepository
+        self.webDAVProgressSyncEnabled = webDAVProgressSyncEnabled
         pendingProgress = (progressDefaults.data(forKey: pendingProgressKey)
             .flatMap { try? JSONDecoder().decode([String: BookProgress].self, from: $0) }) ?? [:]
+        if let initialBooks {
+            books = initialBooks
+            persistedBooks = initialBooks
+            hasLoaded = true
+        } else if let snapshotURL,
+                  let data = try? Data(contentsOf: snapshotURL, options: .mappedIfSafe),
+                  let snapshot = try? JSONDecoder().decode(LaunchSnapshot.self, from: data) {
+            books = snapshot.books
+            persistedBooks = snapshot.books
+            groups = snapshot.groups
+            persistedGroups = snapshot.groups
+            hasLoaded = true
+        }
     }
 
     static func live() -> BookLibraryModel {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Legado", isDirectory: true)
         let legacyBooks = base.appendingPathComponent("books.json")
+        let snapshot = base.appendingPathComponent("bookshelf-launch-snapshot.json")
         guard let database = try? LegadoDatabase(url: base.appendingPathComponent("legado.sqlite3")) else {
             return BookLibraryModel(
                 repository: FileBookRepository(fileURL: legacyBooks),
                 localDirectory: base.appendingPathComponent("LocalBooks", isDirectory: true),
-                groupRepository: FileBookGroupRepository(fileURL: base.appendingPathComponent("book-groups.json"))
+                groupRepository: FileBookGroupRepository(fileURL: base.appendingPathComponent("book-groups.json")),
+                snapshotURL: snapshot
             )
         }
         let chapters = SQLiteBookChapterRepository(
@@ -133,12 +162,14 @@ final class BookLibraryModel: ObservableObject {
                 database: database,
                 legacyFileURL: base.appendingPathComponent("book-groups.json")
             ),
-            txtTocRuleRepository: SQLiteConfigurationRepository(database: database)
+            txtTocRuleRepository: SQLiteConfigurationRepository(database: database),
+            webDAVProgressSyncEnabled: true,
+            snapshotURL: snapshot
         )
     }
 
     static func demo(books: [Book]) -> BookLibraryModel {
-        BookLibraryModel(repository: InMemoryBookRepository(books: books))
+        BookLibraryModel(repository: InMemoryBookRepository(books: books), initialBooks: books)
     }
 
     func load() async {
@@ -157,16 +188,22 @@ final class BookLibraryModel: ObservableObject {
             let loadedGroups = try await storedGroups
             guard generation == loadGeneration, !Task.isCancelled else { return }
             if booksGeneration == bookSaveGeneration, sourceSwitchSaveTask == nil {
-                books = loadedBooks
+                if books != loadedBooks {
+                    books = loadedBooks
+                }
                 persistedBooks = loadedBooks
             }
             if groupsGeneration == groupSaveGeneration {
-                groups = loadedGroups
+                if groups != loadedGroups {
+                    groups = loadedGroups
+                }
                 persistedGroups = loadedGroups
                 if groups.isEmpty {
                     await persistGroups([.init(groupId: BookGroup.idAll, groupName: "全部", order: 0)])
                 }
             }
+            hasLoaded = true
+            writeLaunchSnapshot()
             for book in books where book.origin == "local" && book.coverUrl?.isEmpty != false {
                 guard !Task.isCancelled, let url = URL(string: book.bookUrl),
                       url.isFileURL, url.pathExtension.lowercased() == "epub" else { continue }
@@ -177,6 +214,7 @@ final class BookLibraryModel: ObservableObject {
                 }
             }
         } catch {
+            hasLoaded = true
             if generation == loadGeneration, booksGeneration == bookSaveGeneration, groupsGeneration == groupSaveGeneration {
                 errorMessage = error.localizedDescription
             }
@@ -342,6 +380,20 @@ final class BookLibraryModel: ObservableObject {
         updated[index].lastCheckCount = 0
         updated[index].totalChapterNum = max(updated[index].totalChapterNum, chapter.index + 1)
         await persist(updated, progressBook: updated[index])
+        scheduleWebDAVProgressUpload(for: updated[index])
+    }
+
+    private func scheduleWebDAVProgressUpload(for book: Book) {
+        guard webDAVProgressSyncEnabled else { return }
+        let config = BackupConfigurationStore.shared.configuration
+        guard config.syncBookProgress, config.isConfigured else { return }
+        webDAVUploadTasks[book.bookUrl]?.cancel()
+        webDAVUploadTasks[book.bookUrl] = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            guard let service = try? BackupService.live() else { return }
+            try? await service.uploadBookProgress(book, config: config)
+        }
     }
 
     private func applyProgress(_ progress: BookProgress, to book: inout Book) {
@@ -471,6 +523,40 @@ final class BookLibraryModel: ObservableObject {
         updated.remove(atOffsets: offsets)
         let removed = Set(books.map(\.bookUrl)).subtracting(updated.map(\.bookUrl))
         if await persist(updated) { await cleanupRemovedBooks(removed) }
+    }
+
+    func remove(bookURLs: Set<String>) async {
+        guard !bookURLs.isEmpty else { return }
+        await waitForSourceSwitch()
+        let updated = books.filter { !bookURLs.contains($0.bookUrl) }
+        let removed = Set(books.map(\.bookUrl)).subtracting(updated.map(\.bookUrl))
+        if await persist(updated) { await cleanupRemovedBooks(removed) }
+    }
+
+    func setGroup(_ groupID: Int64, forBookURLs bookURLs: Set<String>) async {
+        guard !bookURLs.isEmpty else { return }
+        await waitForSourceSwitch()
+        var updated = books
+        for idx in updated.indices where bookURLs.contains(updated[idx].bookUrl) {
+            updated[idx].group = groupID
+        }
+        _ = await persist(updated)
+    }
+
+    func setCanUpdate(_ canUpdate: Bool, forBookURLs bookURLs: Set<String>) async {
+        guard !bookURLs.isEmpty else { return }
+        await waitForSourceSwitch()
+        var updated = books
+        for idx in updated.indices where bookURLs.contains(updated[idx].bookUrl) {
+            updated[idx].canUpdate = canUpdate
+        }
+        _ = await persist(updated)
+    }
+
+    var customGroups: [BookGroup] {
+        groups.filter { $0.groupId > 0 }.sorted {
+            $0.order == $1.order ? $0.groupId < $1.groupId : $0.order < $1.order
+        }
     }
 
     var visibleGroups: [BookGroup] {
@@ -644,6 +730,35 @@ final class BookLibraryModel: ObservableObject {
         for file in files {
             let url = file.url
             do {
+                if url.pathExtension.lowercased() == "zip" {
+                    let classification = try await Task.detached { try ComicArchiveBook.classify(url: url) }.value
+                    switch classification {
+                    case .bookArchive:
+                        let stagingDir = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("legado-zip-import-\(UUID().uuidString)", isDirectory: true)
+                        defer { try? FileManager.default.removeItem(at: stagingDir) }
+                        let extracted = try await Task.detached {
+                            try ComicArchiveBook.extractInnerBooks(from: url, into: stagingDir)
+                        }.value
+                        guard !extracted.isEmpty else { throw LocalBookError.unsupportedFormat }
+                        for innerURL in extracted {
+                            let stored = try await localFiles.importFile(from: innerURL)
+                            do {
+                                try await addLocalFile(at: stored)
+                            } catch {
+                                if let staged = try? await localFiles.stageRemoval(stored) {
+                                    try? await localFiles.finishRemoval(staged)
+                                }
+                                throw error
+                            }
+                        }
+                        continue
+                    case .comicArchive:
+                        break
+                    case .unsupported:
+                        throw LocalBookError.unsupportedFormat
+                    }
+                }
                 let stored = try await localFiles.importFile(from: url)
                 do {
                     try await addLocalFile(at: stored)
@@ -799,6 +914,7 @@ final class BookLibraryModel: ObservableObject {
                 else if let progressBook, previousSucceeded { try await repository.saveProgress(progressBook, in: updated) }
                 else { try await repository.save(updated) }
                 self?.persistedBooks = updated
+                self?.writeLaunchSnapshot()
                 if self?.bookSaveGeneration == generation { self?.errorMessage = nil }
                 return true
             } catch {
@@ -826,6 +942,7 @@ final class BookLibraryModel: ObservableObject {
             do {
                 try await groupRepository.save(updated)
                 self?.persistedGroups = updated
+                self?.writeLaunchSnapshot()
                 if self?.groupSaveGeneration == generation { self?.errorMessage = nil }
                 return true
             } catch {
@@ -840,5 +957,18 @@ final class BookLibraryModel: ObservableObject {
         let succeeded = await save.value
         if groupSaveGeneration == generation { groupSaveTask = nil }
         return succeeded
+    }
+
+    private func writeLaunchSnapshot() {
+        guard let snapshotURL else { return }
+        let snapshot = LaunchSnapshot(books: persistedBooks, groups: persistedGroups)
+        Task.detached(priority: .utility) {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? FileManager.default.createDirectory(
+                at: snapshotURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: snapshotURL, options: .atomic)
+        }
     }
 }

@@ -42,13 +42,24 @@ private final class FileManagementModel: ObservableObject {
         }
     }
 
-    func exportCached(_ book: Book, library: BookLibraryModel) async {
+    func exportCached(_ book: Book, library: BookLibraryModel, asEPUB: Bool = false) async {
         await run(library) {
             let chapters = try await AppBookChapterRepository.live().load(bookURL: book.bookUrl)
-            let file = try await exporter.cachedBook(book, chapters: chapters)
+            let file = asEPUB
+                ? try await exporter.exportEPUB(book, chapters: chapters)
+                : try await exporter.cachedBook(book, chapters: chapters)
             activeExport = file
             if file.isPartial { partialExport = file }
             else { readyExport = file }
+        }
+    }
+
+    func exportLocalAsEPUB(_ book: Book, library: BookLibraryModel) async {
+        await run(library) {
+            let report = try LocalBookService.live().loadChapters(book: book)
+            let file = try await exporter.exportEPUB(book, chapters: report.chapters)
+            activeExport = file
+            readyExport = file
         }
     }
 
@@ -253,7 +264,12 @@ struct FileManagementView: View {
                 }
                 .tag(file.url)
                 .contextMenu {
-                    Button("导出文件", systemImage: "square.and.arrow.up") { export(file) }
+                    Button("导出原文件", systemImage: "square.and.arrow.up") { export(file) }
+                    if let book = book(for: file.url), file.url.pathExtension.lowercased() == "txt" {
+                        Button("转换为 EPUB 导出", systemImage: "book.closed") {
+                            Task { await model.exportLocalAsEPUB(book, library: library) }
+                        }
+                    }
                     Button("重命名", systemImage: "pencil") { renameURL = file.url; newName = filename(for: file.url) }
                     Button("删除文件", systemImage: "trash", role: .destructive) { pendingDeletion = [file.url] }
                 }
@@ -280,14 +296,19 @@ struct FileManagementView: View {
 
     private var cachedBooksSection: some View {
         Section {
-            Text("将书架中已缓存的网络正文导出为 TXT，按目录顺序排列。导出过程不下载新章节。")
+            Text("将书架中已缓存的网络正文导出为 TXT 或 EPUB，按目录顺序排列。导出过程不下载新章节。")
                 .font(.footnote).foregroundStyle(.secondary)
             if networkBooks.isEmpty {
                 ReadingUnavailableView("没有可导出的书籍", systemImage: "books.vertical", description: Text("将网络书加入书架并缓存章节后，可在这里导出。"))
             }
             ForEach(networkBooks) { book in
-                Button {
-                    Task { await model.exportCached(book, library: library) }
+                Menu {
+                    Button("导出为 TXT", systemImage: "doc.text") {
+                        Task { await model.exportCached(book, library: library, asEPUB: false) }
+                    }
+                    Button("导出为 EPUB", systemImage: "book.closed") {
+                        Task { await model.exportCached(book, library: library, asEPUB: true) }
+                    }
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {

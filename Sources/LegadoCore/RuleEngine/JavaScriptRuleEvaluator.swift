@@ -1044,6 +1044,255 @@ public struct JavaScriptRuleEvaluator: Sendable {
         java?.setObject(startBrowserBlock, forKeyedSubscript: "__startBrowser" as NSString)
         java?.setObject(refreshExploreBlock, forKeyedSubscript: "refreshExplore" as NSString)
         java?.setObject(symmetricCryptoBlock, forKeyedSubscript: "__symmetricCrypto" as NSString)
+        let toSimplified: @convention(block) (JSValue) -> String = { value in
+            guard !value.isNull && !value.isUndefined else { return "" }
+            return ChineseConverter.toSimplified(value.toString() ?? "")
+        }
+        let toTraditional: @convention(block) (JSValue) -> String = { value in
+            guard !value.isNull && !value.isUndefined else { return "" }
+            return ChineseConverter.toTraditional(value.toString() ?? "")
+        }
+        java?.setObject(toSimplified, forKeyedSubscript: "t2s" as NSString)
+        java?.setObject(toTraditional, forKeyedSubscript: "s2t" as NSString)
+
+        final class TTFRegistryBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var fonts: [String: QueryTTF] = [:]
+            func store(_ font: QueryTTF) -> String {
+                let id = UUID().uuidString
+                lock.lock(); fonts[id] = font; lock.unlock()
+                return id
+            }
+            func get(_ id: String) -> QueryTTF? {
+                lock.lock(); defer { lock.unlock() }
+                return fonts[id]
+            }
+        }
+        let ttfRegistry = TTFRegistryBox()
+
+        let queryTTFBlock: @convention(block) (JSValue, JSValue) -> String? = { dataValue, useCacheValue in
+            guard !dataValue.isNull && !dataValue.isUndefined else { return nil }
+            let useCache = useCacheValue.isUndefined ? true : useCacheValue.toBool()
+            let fontData: Data?
+            let cacheKey: String?
+            if dataValue.isString, let text = dataValue.toString() {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return nil }
+                let hashKey = QueryTTFCache.hashKey(for: Data(trimmed.utf8))
+                if useCache, let cached = QueryTTFCache.shared.get(hashKey) {
+                    return ttfRegistry.store(cached)
+                }
+                cacheKey = hashKey
+                if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
+                    fontData = try? self.loadJavaScriptRequest(trimmed, executionContext: try currentContext()).data
+                } else {
+                    fontData = JavaScriptExtensionsSupport.decodeBase64FontData(trimmed)
+                }
+            } else if dataValue.isArray, let rawArray = dataValue.toArray() as? [NSNumber] {
+                let bytes = rawArray.map { UInt8(truncatingIfNeeded: $0.intValue) }
+                let data = Data(bytes)
+                let hashKey = QueryTTFCache.hashKey(for: data)
+                if useCache, let cached = QueryTTFCache.shared.get(hashKey) {
+                    return ttfRegistry.store(cached)
+                }
+                cacheKey = hashKey
+                fontData = data
+            } else {
+                fontData = nil
+                cacheKey = nil
+            }
+            guard let fontData, let parsed = try? QueryTTF(data: fontData) else { return nil }
+            if useCache, let cacheKey { QueryTTFCache.shared.put(cacheKey, font: parsed) }
+            return ttfRegistry.store(parsed)
+        }
+        let ttfLookupGlyfId: @convention(block) (String, Int) -> Int = { id, code in
+            ttfRegistry.get(id)?.getGlyfIdByUnicode(code) ?? 0
+        }
+        let ttfLookupGlyf: @convention(block) (String, Int) -> String? = { id, code in
+            ttfRegistry.get(id)?.getGlyfByUnicode(code)
+        }
+        let ttfLookupUnicode: @convention(block) (String, JSValue) -> Int = { id, glyfValue in
+            guard !glyfValue.isNull && !glyfValue.isUndefined, let glyf = glyfValue.toString() else { return 0 }
+            return ttfRegistry.get(id)?.getUnicodeByGlyf(glyf) ?? 0
+        }
+        let ttfIsBlank: @convention(block) (String, Int) -> Bool = { id, code in
+            ttfRegistry.get(id)?.isBlankUnicode(code) ?? false
+        }
+        let replaceFontBlock: @convention(block) (JSValue, JSValue, JSValue, JSValue) -> String = { textVal, errIdVal, okIdVal, filterVal in
+            let text = textVal.isNull || textVal.isUndefined ? "" : (textVal.toString() ?? "")
+            guard let errId = errIdVal.toString(), let okId = okIdVal.toString(),
+                  let errFont = ttfRegistry.get(errId), let okFont = ttfRegistry.get(okId) else { return text }
+            let filter = filterVal.isUndefined ? false : filterVal.toBool()
+            return QueryTTF.replaceFont(text: text, errorFont: errFont, correctFont: okFont, filter: filter)
+        }
+        let toNumChapterBlock: @convention(block) (JSValue) -> String = { value in
+            guard !value.isNull && !value.isUndefined else { return "" }
+            return JavaScriptExtensionsSupport.toNumChapter(value.toString() ?? "")
+        }
+        let htmlFormatBlock: @convention(block) (JSValue) -> String = { value in
+            guard !value.isNull && !value.isUndefined else { return "" }
+            return JavaScriptExtensionsSupport.htmlFormat(value.toString() ?? "")
+        }
+        let cacheFileBlock: @convention(block) (JSValue, JSValue) -> String = { urlVal, saveTimeVal in
+            guard !urlVal.isNull && !urlVal.isUndefined, let rawURL = urlVal.toString() else { return "" }
+            let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return "" }
+            let saveTime = saveTimeVal.isUndefined || saveTimeVal.isNull ? 0 : Int(saveTimeVal.toInt32())
+            if let cached = JavaScriptExtensionsSupport.cachedFileData(forKey: trimmed, saveTimeSeconds: saveTime) {
+                return String(decoding: cached, as: UTF8.self)
+            }
+            guard let response = try? self.loadJavaScriptRequest(trimmed, executionContext: try currentContext()) else { return "" }
+            let text = response.decodedText
+            _ = JavaScriptExtensionsSupport.writeCachedFileData(Data(text.utf8), forKey: trimmed)
+            return text
+        }
+        let importScriptBlock: @convention(block) (JSValue) -> String = { pathVal in
+            guard !pathVal.isNull && !pathVal.isUndefined, let path = pathVal.toString() else { return "" }
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return "" }
+            if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
+                if let cached = JavaScriptExtensionsSupport.cachedFileData(forKey: trimmed, saveTimeSeconds: 0) {
+                    return String(decoding: cached, as: UTF8.self)
+                }
+                guard let response = try? self.loadJavaScriptRequest(trimmed, executionContext: try currentContext()) else { return "" }
+                let text = response.decodedText
+                _ = JavaScriptExtensionsSupport.writeCachedFileData(Data(text.utf8), forKey: trimmed)
+                return text
+            }
+            return JavaScriptExtensionsSupport.readTextFile(at: trimmed)
+        }
+        let downloadFileBlock: @convention(block) (JSValue) -> String = { urlVal in
+            guard !urlVal.isNull && !urlVal.isUndefined, let rawURL = urlVal.toString() else { return "" }
+            let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  let response = try? self.loadJavaScriptRequest(trimmed, executionContext: try currentContext()),
+                  let savedURL = JavaScriptExtensionsSupport.writeCachedFileData(response.data, forKey: "dl:" + trimmed) else {
+                return ""
+            }
+            return savedURL.path
+        }
+        let readTxtFileBlock: @convention(block) (JSValue, JSValue) -> String = { pathVal, charsetVal in
+            guard !pathVal.isNull && !pathVal.isUndefined, let path = pathVal.toString() else { return "" }
+            let charset = charsetVal.isUndefined || charsetVal.isNull ? "UTF-8" : (charsetVal.toString() ?? "UTF-8")
+            return JavaScriptExtensionsSupport.readTextFile(at: path, charset: charset)
+        }
+        let unzipFileBlock: @convention(block) (JSValue) -> String = { pathVal in
+            guard !pathVal.isNull && !pathVal.isUndefined, let path = pathVal.toString() else { return "" }
+            return JavaScriptExtensionsSupport.unzipToCacheDirectory(at: path)
+        }
+        let zipStringContentBlock: @convention(block) (JSValue, JSValue, JSValue) -> String = { urlVal, pathVal, charsetVal in
+            guard !urlVal.isNull && !urlVal.isUndefined, let rawURL = urlVal.toString(),
+                  !pathVal.isNull && !pathVal.isUndefined, let entryPath = pathVal.toString() else { return "" }
+            let charset = charsetVal.isUndefined || charsetVal.isNull ? "UTF-8" : (charsetVal.toString() ?? "UTF-8")
+            let zipData: Data?
+            if rawURL.lowercased().hasPrefix("http://") || rawURL.lowercased().hasPrefix("https://") {
+                zipData = try? self.loadJavaScriptRequest(rawURL, executionContext: try currentContext()).data
+            } else if let decoded = Data(base64Encoded: rawURL, options: .ignoreUnknownCharacters), !decoded.isEmpty {
+                zipData = decoded
+            } else {
+                zipData = try? Data(contentsOf: URL(fileURLWithPath: rawURL))
+            }
+            guard let zipData, let entryData = JavaScriptExtensionsSupport.extractZipEntry(data: zipData, entryPath: entryPath) else {
+                return ""
+            }
+            return JavaScriptExtensionsSupport.decodeText(entryData, charset: charset)
+        }
+        let zipBytesContentBlock: @convention(block) (JSValue, JSValue) -> [Int] = { urlVal, pathVal in
+            guard !urlVal.isNull && !urlVal.isUndefined, let rawURL = urlVal.toString(),
+                  !pathVal.isNull && !pathVal.isUndefined, let entryPath = pathVal.toString() else { return [] }
+            let zipData: Data?
+            if rawURL.lowercased().hasPrefix("http://") || rawURL.lowercased().hasPrefix("https://") {
+                zipData = try? self.loadJavaScriptRequest(rawURL, executionContext: try currentContext()).data
+            } else {
+                zipData = Data(base64Encoded: rawURL, options: .ignoreUnknownCharacters)
+            }
+            guard let zipData, let entryData = JavaScriptExtensionsSupport.extractZipEntry(data: zipData, entryPath: entryPath) else {
+                return []
+            }
+            return entryData.map { Int(Int8(bitPattern: $0)) }
+        }
+        let webViewBlock: @convention(block) (JSValue, JSValue, JSValue, JSValue) -> String = { htmlVal, urlVal, jsVal, regexVal in
+            guard let executor = SourceWebViewExecutorRegistry.shared.executor() else { return "" }
+            let rawHTML = htmlVal.isNull || htmlVal.isUndefined ? nil : htmlVal.toString()
+            let rawURL = urlVal.isNull || urlVal.isUndefined ? "" : (urlVal.toString() ?? "")
+            let rawJS = jsVal.isNull || jsVal.isUndefined ? nil : jsVal.toString()
+            let sourceRegex = regexVal.isNull || regexVal.isUndefined ? nil : regexVal.toString()
+            let ctx = (try? currentContext()) ?? RuleExecutionContext()
+            let source = ctx.source ?? BookSource(bookSourceUrl: rawURL, bookSourceName: "")
+            let resolvedURL = URL(string: rawURL)
+                ?? URL(string: ctx.baseURL)
+                ?? URL(string: source.bookSourceUrl)
+                ?? URL(string: "about:blank")!
+            var prepared = PreparedRequest(
+                ruleURL: rawURL,
+                url: resolvedURL,
+                method: .get,
+                headers: (try? BookSourceHeaderResolver().resolve(source)) ?? [:],
+                body: nil,
+                charset: nil,
+                retry: 0,
+                useWebView: true,
+                webJavaScript: rawJS,
+                bodyJavaScript: nil
+            )
+            prepared.sourceRegex = sourceRegex
+            prepared.webViewHTML = rawHTML
+            if prepared.headers["User-Agent"] == nil {
+                prepared.headers["User-Agent"] = ApplicationSettingsStore.shared.settings.effectiveUserAgent
+            }
+            final class WebResultBox: @unchecked Sendable { var value: String? }
+            let box = WebResultBox()
+            let sem = DispatchSemaphore(value: 0)
+            let requestSnapshot = prepared
+            Task {
+                defer { sem.signal() }
+                if let response = try? await executor.execute(requestSnapshot, source: source, timeout: 30) {
+                    box.value = response.decodedText
+                }
+            }
+            sem.wait()
+            return box.value ?? ""
+        }
+        let verificationCodeBlock: @convention(block) (JSValue) -> String = { imageURLVal in
+            guard !imageURLVal.isNull && !imageURLVal.isUndefined, let imageURL = imageURLVal.toString() else { return "" }
+            let ctx = (try? currentContext()) ?? RuleExecutionContext()
+            let headers = (ctx.source.flatMap { try? BookSourceHeaderResolver().resolve($0) }) ?? [:]
+            return JavaScriptUIBridgeRegistry.shared.bridge()?.requestVerificationCode(
+                imageURL: imageURL,
+                sourceID: sourceID,
+                headers: headers
+            ) ?? ""
+        }
+        let reLoginViewBlock: @convention(block) () -> Void = {
+            JavaScriptUIBridgeRegistry.shared.bridge()?.refreshLoginView(sourceID: sourceID)
+        }
+        let refreshContentBlock: @convention(block) () -> Void = {
+            JavaScriptUIBridgeRegistry.shared.bridge()?.refreshBookContent(sourceID: sourceID)
+        }
+        let refreshBookTocBlock: @convention(block) () -> Void = {
+            JavaScriptUIBridgeRegistry.shared.bridge()?.refreshBookToc(sourceID: sourceID)
+        }
+
+        java?.setObject(queryTTFBlock, forKeyedSubscript: "__queryTTF" as NSString)
+        java?.setObject(ttfLookupGlyfId, forKeyedSubscript: "__ttfGlyfId" as NSString)
+        java?.setObject(ttfLookupGlyf, forKeyedSubscript: "__ttfGlyf" as NSString)
+        java?.setObject(ttfLookupUnicode, forKeyedSubscript: "__ttfUnicode" as NSString)
+        java?.setObject(ttfIsBlank, forKeyedSubscript: "__ttfIsBlank" as NSString)
+        java?.setObject(replaceFontBlock, forKeyedSubscript: "__replaceFont" as NSString)
+        java?.setObject(toNumChapterBlock, forKeyedSubscript: "toNumChapter" as NSString)
+        java?.setObject(htmlFormatBlock, forKeyedSubscript: "htmlFormat" as NSString)
+        java?.setObject(cacheFileBlock, forKeyedSubscript: "cacheFile" as NSString)
+        java?.setObject(importScriptBlock, forKeyedSubscript: "importScript" as NSString)
+        java?.setObject(downloadFileBlock, forKeyedSubscript: "downloadFile" as NSString)
+        java?.setObject(readTxtFileBlock, forKeyedSubscript: "readTxtFile" as NSString)
+        java?.setObject(unzipFileBlock, forKeyedSubscript: "unzipFile" as NSString)
+        java?.setObject(zipStringContentBlock, forKeyedSubscript: "getZipStringContent" as NSString)
+        java?.setObject(zipBytesContentBlock, forKeyedSubscript: "getZipByteArrayContent" as NSString)
+        java?.setObject(webViewBlock, forKeyedSubscript: "__webView" as NSString)
+        java?.setObject(verificationCodeBlock, forKeyedSubscript: "getVerificationCode" as NSString)
+        java?.setObject(reLoginViewBlock, forKeyedSubscript: "reLoginView" as NSString)
+        java?.setObject(refreshContentBlock, forKeyedSubscript: "refreshContent" as NSString)
+        java?.setObject(refreshBookTocBlock, forKeyedSubscript: "refreshBookToc" as NSString)
         java?.setObject(urlEncode, forKeyedSubscript: "encodeURI" as NSString)
         java?.setObject(getCookieHeader, forKeyedSubscript: "getCookieHeader" as NSString)
         java?.setObject(getCookieValue, forKeyedSubscript: "__getCookieValue" as NSString)
@@ -1180,6 +1429,36 @@ public struct JavaScriptRuleEvaluator: Sendable {
                   java.__startBrowser(url == null ? '' : String(url), title == null ? '' : String(title), true)
                 );
               };
+              function wrapTTF(id) {
+                if (!id) return null;
+                return {
+                  __ttfId: id,
+                  getGlyfIdByUnicode: function (code) { return java.__ttfGlyfId(id, Number(code)); },
+                  getGlyfByUnicode: function (code) { return java.__ttfGlyf(id, Number(code)); },
+                  getUnicodeByGlyf: function (glyf) { return java.__ttfUnicode(id, glyf); },
+                  isBlankUnicode: function (code) { return java.__ttfIsBlank(id, Number(code)); }
+                };
+              }
+              java.queryTTF = function (data, useCache) {
+                var id = java.__queryTTF(data, useCache === undefined ? true : Boolean(useCache));
+                return wrapTTF(id);
+              };
+              java.queryBase64TTF = function (data) {
+                return java.queryTTF(data, true);
+              };
+              java.replaceFont = function (text, errorFont, correctFont, filter) {
+                if (!errorFont || !correctFont || !errorFont.__ttfId || !correctFont.__ttfId) return text == null ? '' : String(text);
+                return java.__replaceFont(text, errorFont.__ttfId, correctFont.__ttfId, Boolean(filter));
+              };
+              java.webView = function (html, url, js) {
+                return java.__webView(html, url, js, null);
+              };
+              java.webViewGetSource = function (html, url, js, sourceRegex) {
+                return java.__webView(html, url, js, sourceRegex);
+              };
+              java.webViewGetOverrideUrl = function (html, url, js, overrideUrlRegex) {
+                return java.__webView(html, url, js, overrideUrlRegex);
+              };
               java.createSymmetricCrypto = function (transformation, key, iv) {
                 var algo = String(transformation || 'AES');
                 var keyData = key;
@@ -1255,8 +1534,8 @@ public struct JavaScriptRuleEvaluator: Sendable {
 
     private func loadJavaScriptRequest(
         _ rawURL: String,
-        extraHeaders: [String: String],
-        timeoutValue: Any?,
+        extraHeaders: [String: String] = [:],
+        timeoutValue: Any? = nil,
         executionContext: RuleExecutionContext
     ) throws -> HTTPResponse {
         try executionContext.checkCancellation()
@@ -2291,6 +2570,17 @@ public protocol JavaScriptUIBridging: Sendable {
     func showToast(_ message: String, long: Bool)
     func startBrowser(url: String, title: String, awaitResult: Bool, sourceID: String) -> JavaScriptBrowserResult
     func refreshExplore(sourceID: String)
+    func requestVerificationCode(imageURL: String, sourceID: String, headers: [String: String]) -> String
+    func refreshLoginView(sourceID: String)
+    func refreshBookContent(sourceID: String)
+    func refreshBookToc(sourceID: String)
+}
+
+public extension JavaScriptUIBridging {
+    func requestVerificationCode(imageURL: String, sourceID: String, headers: [String: String]) -> String { "" }
+    func refreshLoginView(sourceID: String) {}
+    func refreshBookContent(sourceID: String) {}
+    func refreshBookToc(sourceID: String) {}
 }
 
 public final class JavaScriptUIBridgeRegistry: @unchecked Sendable {

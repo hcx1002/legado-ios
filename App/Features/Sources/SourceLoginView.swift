@@ -285,6 +285,12 @@ private struct SourceCustomLoginView: View {
             }
         }
         .task { loadRows() }
+        .onReceive(NotificationCenter.default.publisher(for: AppJavaScriptUIBridge.loginViewRefreshNotification)) { note in
+            let targetID = note.object as? String ?? ""
+            if targetID.isEmpty || targetID == source.bookSourceUrl {
+                loadRows()
+            }
+        }
         .onChange(of: uiBridge.latestToast?.id) { _ in
             if let text = uiBridge.latestToast?.text.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                 localMessages.append(text)
@@ -496,6 +502,9 @@ struct JavaScriptToastMessage: Identifiable, Equatable {
 final class AppJavaScriptUIBridge: ObservableObject, JavaScriptUIBridging, @unchecked Sendable {
     static let shared = AppJavaScriptUIBridge()
     static let exploreRefreshNotification = Notification.Name("LegadoJavaScriptRefreshExplore")
+    static let loginViewRefreshNotification = Notification.Name("LegadoJavaScriptRefreshLoginView")
+    static let bookContentRefreshNotification = Notification.Name("LegadoJavaScriptRefreshBookContent")
+    static let bookTocRefreshNotification = Notification.Name("LegadoJavaScriptRefreshBookToc")
 
     @Published var latestToast: JavaScriptToastMessage?
     @Published var toastHistory: [JavaScriptToastMessage] = []
@@ -529,6 +538,74 @@ final class AppJavaScriptUIBridge: ObservableObject, JavaScriptUIBridging, @unch
         Task { @MainActor in
             NotificationCenter.default.post(name: Self.exploreRefreshNotification, object: sourceID)
         }
+    }
+
+    func refreshLoginView(sourceID: String) {
+        Task { @MainActor in
+            NotificationCenter.default.post(name: Self.loginViewRefreshNotification, object: sourceID)
+        }
+    }
+
+    func refreshBookContent(sourceID: String) {
+        Task { @MainActor in
+            NotificationCenter.default.post(name: Self.bookContentRefreshNotification, object: sourceID)
+        }
+    }
+
+    func refreshBookToc(sourceID: String) {
+        Task { @MainActor in
+            NotificationCenter.default.post(name: Self.bookTocRefreshNotification, object: sourceID)
+        }
+    }
+
+    func requestVerificationCode(imageURL: String, sourceID: String, headers: [String: String]) -> String {
+        guard !Thread.isMainThread else { return "" }
+        let semaphore = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        nonisolated(unsafe) var enteredCode = ""
+        nonisolated(unsafe) var signaled = false
+        let finish: @Sendable (String) -> Void = { code in
+            lock.lock()
+            defer { lock.unlock() }
+            guard !signaled else { return }
+            signaled = true
+            enteredCode = code
+            semaphore.signal()
+        }
+        Task { @MainActor in
+            self.presentVerificationCodeDialog(imageURL: imageURL, sourceID: sourceID, headers: headers, onComplete: finish)
+        }
+        _ = semaphore.wait(timeout: .now() + 300)
+        lock.lock()
+        let result = enteredCode
+        lock.unlock()
+        return result
+    }
+
+    @MainActor
+    private func presentVerificationCodeDialog(
+        imageURL: String,
+        sourceID: String,
+        headers: [String: String],
+        onComplete: @escaping @Sendable (String) -> Void
+    ) {
+        guard let presenter = Self.topViewController() else {
+            onComplete("")
+            return
+        }
+        let controller = VerificationCodeViewController(
+            imageURL: imageURL,
+            headers: headers,
+            onComplete: onComplete
+        )
+        let nav = UINavigationController(rootViewController: controller)
+        nav.modalPresentationStyle = .pageSheet
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium()]
+            sheet.prefersGrabberVisible = true
+        }
+        nav.presentationController?.delegate = controller
+        presenter.present(nav, animated: true)
     }
 
     func startBrowser(url: String, title: String, awaitResult: Bool, sourceID: String) -> JavaScriptBrowserResult {
@@ -573,10 +650,42 @@ final class AppJavaScriptUIBridge: ObservableObject, JavaScriptUIBridging, @unch
         url: String,
         title: String,
         sourceID: String,
-        onComplete: (@Sendable (JavaScriptBrowserResult) -> Void)?
+        onComplete: (@Sendable (JavaScriptBrowserResult) -> Void)?,
+        retryCount: Int = 0
     ) {
         guard let presenter = Self.topViewController() else {
             onComplete?(JavaScriptBrowserResult(url: url, body: "", statusCode: 0, headers: [:]))
+            return
+        }
+        if presenter.isBeingDismissed || presenter.isBeingPresented || presenter.transitionCoordinator != nil {
+            guard retryCount < 20 else {
+                onComplete?(JavaScriptBrowserResult(url: url, body: "", statusCode: 0, headers: [:]))
+                return
+            }
+            if let coordinator = presenter.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.presentBrowser(
+                            url: url,
+                            title: title,
+                            sourceID: sourceID,
+                            onComplete: onComplete,
+                            retryCount: retryCount + 1
+                        )
+                    }
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    self?.presentBrowser(
+                        url: url,
+                        title: title,
+                        sourceID: sourceID,
+                        onComplete: onComplete,
+                        retryCount: retryCount + 1
+                    )
+                }
+            }
             return
         }
         let fallbackBaseURL = Self.preferredBaseURL(for: sourceID)
@@ -1232,5 +1341,234 @@ private extension WKHTTPCookieStore {
         await withCheckedContinuation { continuation in
             getAllCookies { continuation.resume(returning: $0) }
         }
+    }
+}
+
+@MainActor
+private final class VerificationCodeViewController: UIViewController, UIAdaptivePresentationControllerDelegate, UITextFieldDelegate {
+    private let imageURL: String
+    private let headers: [String: String]
+    private let onComplete: @Sendable (String) -> Void
+
+    private let imageView = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let statusLabel = UILabel()
+    private let textField = UITextField()
+    private let refreshButton = UIButton(type: .system)
+    private var hasCompleted = false
+    private var loadTask: Task<Void, Never>?
+
+    init(
+        imageURL: String,
+        headers: [String: String],
+        onComplete: @escaping @Sendable (String) -> Void
+    ) {
+        self.imageURL = imageURL
+        self.headers = headers
+        self.onComplete = onComplete
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "输入验证码"
+        view.backgroundColor = .systemBackground
+
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "取消",
+            style: .plain,
+            target: self,
+            action: #selector(cancelTapped)
+        )
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "确定",
+            style: .done,
+            target: self,
+            action: #selector(confirmTapped)
+        )
+
+        imageView.contentMode = .scaleAspectFit
+        imageView.backgroundColor = .secondarySystemBackground
+        imageView.layer.cornerRadius = 10
+        imageView.clipsToBounds = true
+        imageView.isUserInteractionEnabled = true
+        imageView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(reloadImage)))
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+
+        spinner.hidesWhenStopped = true
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+
+        statusLabel.font = .preferredFont(forTextStyle: .caption1)
+        statusLabel.textColor = .secondaryLabel
+        statusLabel.textAlignment = .center
+        statusLabel.numberOfLines = 2
+        statusLabel.text = "点击图片可重新加载验证码"
+
+        refreshButton.setTitle("刷新验证码图片", for: .normal)
+        refreshButton.addTarget(self, action: #selector(reloadImage), for: .touchUpInside)
+
+        textField.placeholder = "请输入图片中的验证码"
+        textField.borderStyle = .roundedRect
+        textField.autocapitalizationType = .none
+        textField.autocorrectionType = .no
+        textField.returnKeyType = .done
+        textField.clearButtonMode = .whileEditing
+        textField.delegate = self
+
+        let stack = UIStackView(arrangedSubviews: [imageView, statusLabel, textField, refreshButton])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.alignment = .fill
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(stack)
+        imageView.addSubview(spinner)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+            imageView.heightAnchor.constraint(equalToConstant: 120),
+            textField.heightAnchor.constraint(equalToConstant: 44),
+            spinner.centerXAnchor.constraint(equalTo: imageView.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: imageView.centerYAnchor)
+        ])
+
+        loadCaptchaImage(bustCache: false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        textField.becomeFirstResponder()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        loadTask?.cancel()
+        if isBeingDismissed || navigationController?.isBeingDismissed == true {
+            complete(with: "")
+        }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        complete(with: "")
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        confirmTapped()
+        return true
+    }
+
+    @objc private func reloadImage() {
+        loadCaptchaImage(bustCache: true)
+    }
+
+    @objc private func cancelTapped() {
+        complete(with: "")
+        dismiss(animated: true)
+    }
+
+    @objc private func confirmTapped() {
+        let code = textField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        complete(with: code)
+        dismiss(animated: true)
+    }
+
+    private func complete(with value: String) {
+        guard !hasCompleted else { return }
+        hasCompleted = true
+        loadTask?.cancel()
+        onComplete(value)
+    }
+
+    private func loadCaptchaImage(bustCache: Bool) {
+        loadTask?.cancel()
+        let raw = imageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            statusLabel.text = "验证码图片地址为空"
+            return
+        }
+
+        if raw.lowercased().hasPrefix("data:"), let comma = raw.firstIndex(of: ",") {
+            let payload = String(raw[raw.index(after: comma)...])
+                .replacingOccurrences(of: "\r", with: "")
+                .replacingOccurrences(of: "\n", with: "")
+            if let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters),
+               let image = UIImage(data: data) {
+                imageView.image = image
+                statusLabel.text = "请输入图片中的验证码"
+                return
+            }
+        }
+
+        if FileManager.default.fileExists(atPath: raw), let image = UIImage(contentsOfFile: raw) {
+            imageView.image = image
+            statusLabel.text = "请输入图片中的验证码"
+            return
+        }
+
+        guard let targetURL = Self.resolveURL(raw, bustCache: bustCache) else {
+            statusLabel.text = "无法解析验证码地址：\(raw)"
+            return
+        }
+
+        spinner.startAnimating()
+        statusLabel.text = "正在加载验证码图片…"
+        let requestHeaders = headers
+
+        loadTask = Task { [weak self] in
+            var request = URLRequest(url: targetURL)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = 20
+            request.httpShouldHandleCookies = true
+            for (k, v) in requestHeaders {
+                request.setValue(v, forHTTPHeaderField: k)
+            }
+            if let cookies = HTTPCookieStorage.shared.cookies(for: targetURL), !cookies.isEmpty,
+               request.value(forHTTPHeaderField: "Cookie") == nil {
+                for (k, v) in HTTPCookie.requestHeaderFields(with: cookies) {
+                    request.setValue(v, forHTTPHeaderField: k)
+                }
+            }
+            do {
+                let (data, _) = try await URLSession.shared.data(for: request)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    self.spinner.stopAnimating()
+                    if let image = UIImage(data: data) {
+                        self.imageView.image = image
+                        self.statusLabel.text = "点击图片可重新加载验证码"
+                    } else {
+                        self.statusLabel.text = "验证码图片解析失败，点击图片重试"
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    self.spinner.stopAnimating()
+                    self.statusLabel.text = "加载失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private static func resolveURL(_ raw: String, bustCache: Bool) -> URL? {
+        guard var components = URLComponents(string: raw),
+              let scheme = components.scheme?.lowercased(),
+              ["http", "https"].contains(scheme) else {
+            return nil
+        }
+        if bustCache {
+            var items = components.queryItems ?? []
+            items.removeAll { $0.name == "_legado_ts" }
+            items.append(URLQueryItem(name: "_legado_ts", value: String(Int(Date().timeIntervalSince1970 * 1000))))
+            components.queryItems = items
+        }
+        return components.url
     }
 }

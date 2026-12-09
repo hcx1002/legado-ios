@@ -220,12 +220,12 @@ struct LocalFileManagementTests {
         let (root, original, model) = try await fixture()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("原文件.txt")
-        let unsupported = root.appendingPathComponent("unsupported.pdf")
-        try Data("pdf".utf8).write(to: unsupported)
+        let unsupported = root.appendingPathComponent("unsupported.docx")
+        try Data("docx".utf8).write(to: unsupported)
         await model.importLocalFiles([source, unsupported, source])
         #expect(model.books.count == 3)
         #expect(model.books.first == original)
-        #expect(model.errorMessage?.contains("unsupported.pdf") == true)
+        #expect(model.errorMessage?.contains("unsupported.docx") == true)
         #expect(try await model.localFiles.list().count == 3)
     }
 

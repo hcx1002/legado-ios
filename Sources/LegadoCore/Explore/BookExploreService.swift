@@ -53,6 +53,25 @@ public struct BookExploreService: Sendable {
         }
     }
 
+    /// Executes a JavaScript-based explore entry (such as `{{java.startBrowser(...)}}`).
+    /// Returns the rendered URL string if the script produced a navigable address,
+    /// or `nil` when the script only performed a UI/browser side effect.
+    public func executeActionKind(
+        source: BookSource,
+        kind: ExploreKind
+    ) async throws -> String? {
+        guard let template = kind.navigableURL else { return nil }
+        let rendered = try await RuleExecutionWorker.run {
+            try urlBuilder.renderText(
+                template,
+                context: .init(page: 1, source: source),
+                baseURL: URL(string: source.bookSourceUrl)
+            )
+        }
+        let trimmed = rendered.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     public func explore(
         source: BookSource,
         kind: ExploreKind,
@@ -155,6 +174,95 @@ public struct BookExploreService: Sendable {
         } catch {
             return failure(source, code: "explore.request", message: error.localizedDescription, rule: template)
         }
+    }
+
+    /// Executes an interactive explore control's JavaScript `action` with `infoMap`
+    /// and returns the updated `infoMap` dictionary.
+    public func executeControlAction(
+        source: BookSource,
+        kind: ExploreKind,
+        infoMap: [String: String]
+    ) async throws -> [String: String] {
+        guard let rawAction = kind.action?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawAction.isEmpty else {
+            return infoMap
+        }
+        let cleaned = stripJSWrapper(rawAction)
+        let infoJSON = encodeInfoMap(infoMap)
+        let script = """
+        var infoMap = \(infoJSON);
+        (function() {
+            \(cleaned)
+        })();
+        JSON.stringify(infoMap);
+        """
+        let context = RuleExecutionContext(
+            variables: infoMap,
+            baseURL: source.bookSourceUrl,
+            source: source
+        )
+        let evalResult = try await RuleExecutionWorker.runRule {
+            try JavaScriptRuleEvaluator().evaluate(
+                script: script,
+                result: .object(infoMap.mapValues(JSONValue.string)),
+                executionContext: context
+            )
+        }
+        let rawOut = evalResult.value.stringValue
+        if let data = rawOut.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            var updated = infoMap
+            for (k, v) in dict {
+                updated[k] = v is NSNull ? "" : String(describing: v)
+            }
+            return updated
+        }
+        return infoMap
+    }
+
+    public func evaluateControlViewName(
+        source: BookSource,
+        kind: ExploreKind,
+        infoMap: [String: String]
+    ) async -> String {
+        guard let raw = kind.viewName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return kind.title
+        }
+        if raw.count >= 2, raw.first == "'", raw.last == "'" {
+            return String(raw.dropFirst().dropLast())
+        }
+        let cleaned = stripJSWrapper(raw)
+        let script = "var infoMap = \(encodeInfoMap(infoMap));\n\(cleaned)"
+        let context = RuleExecutionContext(variables: infoMap, baseURL: source.bookSourceUrl, source: source)
+        if let evaluated = try? await RuleExecutionWorker.runRule({
+            try JavaScriptRuleEvaluator().evaluate(
+                script: script,
+                result: .object(infoMap.mapValues(JSONValue.string)),
+                executionContext: context
+            )
+        }) {
+            let text = evaluated.value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return text }
+        }
+        return kind.title
+    }
+
+    private func stripJSWrapper(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.lowercased().hasPrefix("@js:") {
+            value = String(value.dropFirst(4))
+        } else if value.lowercased().hasPrefix("<js>"), value.lowercased().hasSuffix("</js>") {
+            value = String(value.dropFirst(4).dropLast(5))
+        }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func encodeInfoMap(_ map: [String: String]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: map, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return json
     }
 
     private func parseKinds(_ value: String) throws -> [ExploreKind] {

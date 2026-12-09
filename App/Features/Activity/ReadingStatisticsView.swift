@@ -69,9 +69,7 @@ struct ReadingStatisticsView: View {
                 .foregroundStyle(ReadingTheme.onAccent.opacity(0.7))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 22)
-        .padding(.top, 26)
-        .padding(.bottom, 22)
+        .padding(22)
         .background(alignment: .bottomTrailing) {
             ZStack(alignment: .bottomTrailing) {
                 RadialGradient(
@@ -94,13 +92,16 @@ struct ReadingStatisticsView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(ReadingTheme.obsidianHeroGradient)
         }
-        .overlay(alignment: .topLeading) {
-            PrismBookmarkRibbon(width: 11, height: 18)
-                .padding(.leading, 22)
-        }
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(ReadingTheme.prismBorderGradient.opacity(0.7), lineWidth: 1)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 8)

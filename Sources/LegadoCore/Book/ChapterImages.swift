@@ -159,10 +159,13 @@ public struct ChapterImageParser: Sendable {
     }
 
     private func resolve(_ value: String, baseURL: URL?) -> String? {
+        if value.lowercased().hasPrefix("\(ComicArchiveBook.entryURLScheme)://") {
+            return value
+        }
         let address = baseURL.map { LegadoURLBuilder.resolve(value, against: $0) } ?? value
         // Request options are interpreted by LegadoURLBuilder when loading.
         let scheme = address.prefix(while: { $0 != ":" }).lowercased()
-        guard ["http", "https", "data"].contains(scheme) else { return nil }
+        guard ["http", "https", "data", ComicArchiveBook.entryURLScheme].contains(scheme) else { return nil }
         if scheme == "data", !address.lowercased().hasPrefix("data:image/") { return nil }
         return address
     }
@@ -197,12 +200,120 @@ public struct ChapterImageParser: Sendable {
 
 public enum ChapterImageError: Error, LocalizedError {
     case unsupportedURL, unsupportedDecode, emptyImage
+    case decodeFailed(String)
     public var errorDescription: String? {
         switch self {
         case .unsupportedURL: "图片地址不受支持"
         case .unsupportedDecode: "此书源的图片解码脚本暂不支持"
         case .emptyImage: "图片内容为空"
+        case .decodeFailed(let detail): "图片解密失败：\(detail)"
         }
+    }
+}
+
+public enum ImageDecodeService {
+    public static func decode(
+        data: Data,
+        src: String,
+        script rawScript: String,
+        source: BookSource,
+        book: Book? = nil,
+        chapter: BookChapter? = nil
+    ) async throws -> Data {
+        let trimmed = rawScript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return data }
+
+        var script = trimmed
+        if script.lowercased().hasPrefix("@js:") {
+            script = String(script.dropFirst(4))
+        } else if script.lowercased().hasPrefix("<js>"), script.lowercased().hasSuffix("</js>") {
+            script = String(script.dropFirst(4).dropLast(5))
+        }
+
+        let b64 = data.base64EncodedString()
+        let srcLiteral = jsonString(src)
+        let scriptLiteral = jsonString(script)
+        let wrapped = """
+        var src = \(srcLiteral);
+        result = __legadoBase64DecodeBytes(String(result || ""));
+        var __legadoDecodeOut = (function () {
+          var __script = \(scriptLiteral);
+          try {
+            return eval(__script);
+          } catch (e) {
+            if (e instanceof SyntaxError && /\\breturn\\b/.test(__script)) {
+              return (new Function("src", "result", __script))(src, result);
+            }
+            throw e;
+          }
+        })();
+        (function (out) {
+          if (out == null) return "";
+          if (typeof out === "string") return out;
+          if (Array.isArray(out) || (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(out))) {
+            return "b64:" + __legadoBase64EncodeBytes(Array.from(out));
+          }
+          return String(out);
+        })(__legadoDecodeOut);
+        """
+
+        let evaluator = JavaScriptRuleEvaluator(
+            maximumResultLength: max(32 * 1_024 * 1_024, b64.utf8.count * 2 + 65_536)
+        )
+        let evaluated = try await evaluator.evaluateAsync(
+            script: wrapped,
+            result: .string(b64),
+            executionContext: .init(
+                baseURL: src,
+                source: source,
+                book: book,
+                chapter: chapter
+            )
+        )
+        let output = evaluated.value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !output.isEmpty else {
+            throw ChapterImageError.decodeFailed("脚本返回空数据")
+        }
+        if output.hasPrefix("b64:") {
+            let payload = String(output.dropFirst(4))
+            if let decoded = Data(base64Encoded: payload, options: .ignoreUnknownCharacters), !decoded.isEmpty {
+                return decoded
+            }
+        }
+        if let (_, payload) = ChapterImageParser.decodeDataURI(output), !payload.isEmpty {
+            return payload
+        }
+        if let hex = decodeHex(output), !hex.isEmpty {
+            return hex
+        }
+        if let decoded = Data(base64Encoded: output, options: .ignoreUnknownCharacters), !decoded.isEmpty {
+            return decoded
+        }
+        throw ChapterImageError.decodeFailed("无法将脚本返回值解析为图片字节")
+    }
+
+    private static func jsonString(_ value: String) -> String {
+        guard let data = try? JSONEncoder().encode(value),
+              let text = String(data: data, encoding: .utf8) else {
+            return "\"\""
+        }
+        return text
+    }
+
+    private static func decodeHex(_ raw: String) -> Data? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.count >= 8, s.count.isMultiple(of: 2),
+              s.allSatisfy({ $0.isHexDigit }) else { return nil }
+        var bytes = Data()
+        bytes.reserveCapacity(s.count / 2)
+        var idx = s.startIndex
+        while idx < s.endIndex {
+            let next = s.index(idx, offsetBy: 2)
+            guard let byte = UInt8(s[idx..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            idx = next
+        }
+        return bytes
     }
 }
 
@@ -216,17 +327,77 @@ public struct ChapterImageLoader: Sendable {
     }
 
     public func load(_ address: String, source: BookSource, book: Book, chapter: BookChapter) async throws -> Data {
-        if let decode = source.ruleContent?.imageDecode, !decode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw ChapterImageError.unsupportedDecode
+        if let entryPath = ComicArchiveBook.decodeEntryPath(from: address),
+           let archiveURL = URL(string: book.bookUrl), archiveURL.isFileURL {
+            let data = try ComicArchiveBook(url: archiveURL).loadImageData(entryPath: entryPath)
+            guard !data.isEmpty else { throw ChapterImageError.emptyImage }
+            return data
         }
+        let rawData: Data
+        let resolvedSrc: String
         if let (_, payload) = ChapterImageParser.decodeDataURI(address) {
             guard !payload.isEmpty else { throw ChapterImageError.emptyImage }
-            return payload
+            rawData = payload
+            resolvedSrc = address
+        } else {
+            let request = try await prepareRequest(address, source: source, book: book, chapter: chapter)
+            let response = try await policy.execute(request, source: source, transport: transport, timeout: 30)
+            guard !response.data.isEmpty else { throw ChapterImageError.emptyImage }
+            rawData = response.data
+            resolvedSrc = response.finalURL.absoluteString
         }
-        let request = try await prepareRequest(address, source: source, book: book, chapter: chapter)
-        let response = try await policy.execute(request, source: source, transport: transport, timeout: 30)
-        guard !response.data.isEmpty else { throw ChapterImageError.emptyImage }
-        return response.data
+        if let decodeScript = source.ruleContent?.imageDecode?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !decodeScript.isEmpty {
+            return try await ImageDecodeService.decode(
+                data: rawData,
+                src: resolvedSrc,
+                script: decodeScript,
+                source: source,
+                book: book,
+                chapter: chapter
+            )
+        }
+        return rawData
+    }
+
+    public func loadCover(_ address: String, source: BookSource, book: Book? = nil) async throws -> Data {
+        let rawData: Data
+        let resolvedSrc: String
+        if let (_, payload) = ChapterImageParser.decodeDataURI(address) {
+            guard !payload.isEmpty else { throw ChapterImageError.emptyImage }
+            rawData = payload
+            resolvedSrc = address
+        } else {
+            let headers = (try? BookSourceHeaderResolver().resolve(source)) ?? [:]
+            var prepared = try await RuleExecutionWorker.run {
+                try LegadoURLBuilder().prepare(
+                    address,
+                    context: .init(source: source, book: book),
+                    baseURL: URL(string: source.bookSourceUrl),
+                    defaultHeaders: headers
+                )
+            }
+            prepared.responseType = nil
+            prepared.bodyJavaScript = nil
+            guard ["http", "https", "data"].contains(prepared.url.scheme?.lowercased() ?? "") else {
+                throw ChapterImageError.unsupportedURL
+            }
+            let response = try await policy.execute(prepared, source: source, transport: transport, timeout: 20)
+            guard !response.data.isEmpty else { throw ChapterImageError.emptyImage }
+            rawData = response.data
+            resolvedSrc = response.finalURL.absoluteString
+        }
+        if let decodeScript = source.coverDecodeJs?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !decodeScript.isEmpty {
+            return try await ImageDecodeService.decode(
+                data: rawData,
+                src: resolvedSrc,
+                script: decodeScript,
+                source: source,
+                book: book
+            )
+        }
+        return rawData
     }
 
     private func prepareRequest(_ address: String, source: BookSource, book: Book, chapter: BookChapter) async throws -> PreparedRequest {

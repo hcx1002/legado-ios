@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 struct ReaderView: View {
     @AppStorage(EPUBReadingMode.preferenceKey) private var defaultEPUBMode = EPUBReadingMode.original
     @State private var sessionEPUBMode: EPUBReadingMode?
+    @State private var sessionUseTextReader = false
+    @AppStorage("comicReadingMode") private var comicReadingModeRaw = 0
+    @AppStorage("comicDoublePageLandscape") private var comicDoublePageLandscape = true
+    @AppStorage("comicDimLevel") private var comicDimLevel = 0.0
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -19,7 +23,7 @@ struct ReaderView: View {
     @State private var sourceSwitchBook: Book?
     @StateObject private var speech = ReaderSpeechController()
     private enum ReaderSheet: String, Identifiable {
-        case bookmarks, autoRead, appearance, search, settings, clickActions, editor
+        case bookmarks, autoRead, appearance, search, settings, clickActions, editor, dictLookup, effectiveReplaces, changeChapterSource
         var id: Self { self }
     }
 
@@ -42,8 +46,13 @@ struct ReaderView: View {
     @State private var showsBackgroundPicker = false
     @State private var showsFontImporter = false
     @State private var fontError: String?
+    @State private var inlineImageRevision = 0
     @State private var readerJumpPosition: Int?
     @State private var contentSearchQuery = ""
+    @State private var contentSearchScope = 0 // 0: 本章, 1: 全书
+    @State private var fullBookSearchReport: BookContentSearchReport?
+    @State private var isSearchingFullBook = false
+    @State private var fullBookSearchTask: Task<Void, Never>?
     @State private var readerPosition = 0
     @State private var readerPageRanges: [NSRange] = []
     @State private var speechPageIndex = 0
@@ -54,6 +63,8 @@ struct ReaderView: View {
     @State private var isWaitingForPreviousChapter = false
     @State private var runningInteractiveImageJS = false
     @State private var interactiveImageError: String?
+    @State private var isExecutingPayAction = false
+    @State private var payActionMessage: String?
     @State private var httpTTSEngines: [HttpTTS] = []
     @State private var resumesSpeechAfterChapterLoad = false
     @State private var speechTimerTask: Task<Void, Never>?
@@ -80,6 +91,7 @@ struct ReaderView: View {
     @AppStorage("titleTopSpacing") private var titleTopSpacing = 0.0
     @AppStorage("titleBottomSpacing") private var titleBottomSpacing = ReaderTypography.defaultTitleBottomSpacing
     @AppStorage("underlineMode") private var underlineMode = 0
+    @AppStorage("chineseConverterType") private var chineseConverterType = 0
     @AppStorage("headerPaddingBottom") private var headerPaddingBottom = 0.0
     @AppStorage("headerPaddingLeft") private var headerPaddingLeft = 16.0
     @AppStorage("headerPaddingRight") private var headerPaddingRight = 16.0
@@ -219,12 +231,29 @@ struct ReaderView: View {
         book.origin == "local" && URL(string: book.bookUrl)?.pathExtension.lowercased() == "epub"
     }
 
+    private var isLocalPDF: Bool {
+        book.origin == "local" && URL(string: book.bookUrl)?.pathExtension.lowercased() == "pdf"
+    }
+
+    private var isAudioBook: Bool {
+        book.type == 1 || model.activeSource?.bookSourceType == 1
+    }
+
     var body: some View {
         if isLocalEPUB, (sessionEPUBMode ?? defaultEPUBMode) == .original {
             EPUBReaderView(book: book, chapters: model.chapters, initialIndex: model.currentIndex,
                            restoresSavedLocation: sessionEPUBMode == nil) { chapterIndex in
                 model.select(index: chapterIndex)
                 sessionEPUBMode = .text
+            }
+        } else if isLocalPDF, !sessionUseTextReader {
+            PDFReaderView(book: book, chapters: model.chapters, initialIndex: model.currentIndex) { chapterIndex in
+                model.select(index: chapterIndex)
+                sessionUseTextReader = true
+            }
+        } else if isAudioBook, !sessionUseTextReader {
+            AudioBookPlayerView(book: book, chapters: model.chapters, initialIndex: model.currentIndex, source: model.activeSource) {
+                sessionUseTextReader = true
             }
         } else {
             textReaderBody
@@ -273,6 +302,18 @@ struct ReaderView: View {
                 readerBrightness = brightnessBeforeReading
             }
             ReaderScreenOrientation.apply(screenOrientation)
+            if let source = model.activeSource, source.eventListener {
+                let bookSnapshot = model.book
+                let chapterSnapshot = model.currentChapter
+                Task {
+                    await SourceActionService().fireCallBack(
+                        event: SourceCallBackEvent.startRead,
+                        source: source,
+                        book: bookSnapshot,
+                        chapter: chapterSnapshot
+                    )
+                }
+            }
             if ProcessInfo.processInfo.arguments.contains("-uiDemoBookmarks") {
                 activeSheet = .bookmarks
             }
@@ -291,6 +332,18 @@ struct ReaderView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             if speech.isSpeaking || speech.isPaused { speech.toggle(text: "") }
             saveProgress(immediate: true)
+            if let source = model.activeSource, source.eventListener {
+                let bookSnapshot = model.book
+                let chapterSnapshot = model.currentChapter
+                Task {
+                    await SourceActionService().fireCallBack(
+                        event: SourceCallBackEvent.endRead,
+                        source: source,
+                        book: bookSnapshot,
+                        chapter: chapterSnapshot
+                    )
+                }
+            }
             ReaderScreenOrientation.restoreApplicationDefault()
             if sessionEPUBMode != .original { activity.cancelReading(book) }
             UIDevice.current.isBatteryMonitoringEnabled = false
@@ -318,6 +371,21 @@ struct ReaderView: View {
             case .settings: readerSettings
             case .clickActions: clickActionSettings
             case .editor: contentEditor
+            case .dictLookup: DictLookupSheet()
+            case .effectiveReplaces: effectiveReplacesSheet
+            case .changeChapterSource:
+                if let chapter = model.currentChapter {
+                    ChangeChapterSourceView(
+                        book: model.book,
+                        chapter: chapter,
+                        sources: sourceLibrary.sources
+                    ) { newContent in
+                        Task {
+                            try? await model.saveEditedContent(newContent)
+                            readerPosition = 0
+                        }
+                    }
+                }
             }
         }
         .fullScreenCover(isPresented: $showsTableOfContents) { tableOfContents }
@@ -487,6 +555,7 @@ struct ReaderView: View {
             currentPage = 1
             totalPages = 1
         }
+        .background(inlineImageAndConverterObserver)
         .onChange(of: pageAnimation) { value in
             isAutoReading = false
             saveProgress(immediate: true)
@@ -596,6 +665,12 @@ struct ReaderView: View {
                 }
                 .accessibilityIdentifier("reader.failureChangeSource")
             }
+            if hasPayAction {
+                Button(action: executePayAction) {
+                    Label(isExecutingPayAction ? "解锁中…" : "解锁本章", systemImage: "lock.open")
+                }
+                .disabled(isExecutingPayAction)
+            }
         }
         .readingSecondaryButtonStyle()
     }
@@ -680,23 +755,76 @@ struct ReaderView: View {
 
     @ViewBuilder private var readerSurface: some View {
         if model.hasImageContent, let chapter = model.currentChapter {
+            let comicMode = ComicReadingMode(rawValue: comicReadingModeRaw) ?? .strip
             VStack(spacing: 0) {
-                ReaderComicView(blocks: model.imageBlocks, source: model.imageSource, book: model.book, chapter: chapter,
-                    background: activeBackgroundImage == nil ? resolvedStyle.background : .clear,
-                    foreground: resolvedStyle.foreground, fontSize: CGFloat(fontSize),
-                    requestedPosition: model.requestedPosition, jumpPosition: readerJumpPosition,
-                    onPosition: { position, page, count in
-                        readerPosition = position
-                        currentPage = page
-                        totalPages = count
-                        readerPageRanges = model.imageBlocks.compactMap { block in
-                            if case .image = block.content { return block.range }; return nil
-                        }
-                    }, onTap: { showsReaderMenu.toggle() })
-                HStack {
+                ZStack {
+                    if comicMode == .strip {
+                        ReaderComicView(blocks: model.imageBlocks, source: model.imageSource, book: model.book, chapter: chapter,
+                            background: activeBackgroundImage == nil ? resolvedStyle.background : .clear,
+                            foreground: resolvedStyle.foreground, fontSize: CGFloat(fontSize),
+                            requestedPosition: model.requestedPosition, jumpPosition: readerJumpPosition,
+                            onPosition: { position, page, count in
+                                readerPosition = position
+                                currentPage = page
+                                totalPages = count
+                                readerPageRanges = model.imageBlocks.compactMap { block in
+                                    if case .image = block.content { return block.range }; return nil
+                                }
+                            }, onTap: { showsReaderMenu.toggle() })
+                    } else {
+                        ReaderComicPagedView(
+                            blocks: model.imageBlocks,
+                            source: model.imageSource,
+                            book: model.book,
+                            chapter: chapter,
+                            background: activeBackgroundImage == nil ? resolvedStyle.background : .clear,
+                            isRTL: comicMode == .pagedRTL,
+                            doublePageInLandscape: comicDoublePageLandscape,
+                            requestedPosition: model.requestedPosition,
+                            onPosition: { position, page, count in
+                                readerPosition = position
+                                currentPage = page
+                                totalPages = count
+                                readerPageRanges = model.imageBlocks.compactMap { block in
+                                    if case .image = block.content { return block.range }; return nil
+                                }
+                            },
+                            onTap: { showsReaderMenu.toggle() },
+                            onNextChapter: { if model.canGoNext { moveChapter(1) } },
+                            onPreviousChapter: { if model.canGoPrevious { moveChapter(-1) } }
+                        )
+                    }
+                    if comicDimLevel > 0.01 {
+                        Color.black
+                            .opacity(comicDimLevel)
+                            .allowsHitTesting(false)
+                    }
+                }
+                HStack(spacing: 12) {
                     Button("上一章") { moveChapter(-1) }.disabled(!model.canGoPrevious)
                     Spacer()
-                    Text("\(currentPage) / \(totalPages)").font(.caption.monospacedDigit())
+                    Menu {
+                        Picker("阅读模式", selection: $comicReadingModeRaw) {
+                            ForEach(ComicReadingMode.allCases) { mode in
+                                Label(mode.title, systemImage: mode.systemImage).tag(mode.rawValue)
+                            }
+                        }
+                        if comicMode != .strip {
+                            Toggle("横屏双页", isOn: $comicDoublePageLandscape)
+                        }
+                        Menu("护眼调暗") {
+                            Button(comicDimLevel == 0 ? "✓ 关闭" : "关闭") { comicDimLevel = 0 }
+                            Button(comicDimLevel == 0.2 ? "✓ 轻度（20%）" : "轻度（20%）") { comicDimLevel = 0.2 }
+                            Button(comicDimLevel == 0.4 ? "✓ 夜间（40%）" : "夜间（40%）") { comicDimLevel = 0.4 }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: comicMode.systemImage)
+                                .font(.caption)
+                            Text("\(currentPage) / \(totalPages)")
+                                .font(.caption.monospacedDigit())
+                        }
+                    }
                     Spacer()
                     Button("下一章") { moveChapter(1) }.disabled(!model.canGoNext)
                 }
@@ -744,7 +872,7 @@ struct ReaderView: View {
             isVolume: model.currentChapter?.isVolume == true,
             fontSize: fontSize,
             fontPath: fontPath,
-            fontRevision: fontRevision,
+            fontRevision: fontRevision &+ inlineImageRevision,
             letterSpacing: letterSpacing,
             lineSpacing: lineSpacing,
             paragraphSpacing: paragraphSpacing,
@@ -1044,6 +1172,28 @@ struct ReaderView: View {
             Button("搜索正文", systemImage: "magnifyingglass") {
                 showsReaderMenu = false
                 activeSheet = .search
+            }
+            Button("词典查词", systemImage: "character.book.closed") {
+                showsReaderMenu = false
+                activeSheet = .dictLookup
+            }
+            if model.canEditContent {
+                Button("单章换源", systemImage: "doc.badge.gearshape") {
+                    showsReaderMenu = false
+                    activeSheet = .changeChapterSource
+                }
+                .disabled(sourceLibrary.sources.filter(\.enabled).count < 2)
+            }
+            if hasPayAction {
+                Button(isExecutingPayAction ? "正在解锁本章…" : "购买/解锁本章", systemImage: "lock.open") {
+                    showsReaderMenu = false
+                    executePayAction()
+                }
+                .disabled(isExecutingPayAction)
+            }
+            Button("生效净化（\(model.effectiveReplaceRuleIDs.count)）", systemImage: "text.badge.checkmark") {
+                showsReaderMenu = false
+                activeSheet = .effectiveReplaces
             }
             if isLocalEPUB {
                 Button(EPUBReadingMode.original.title, systemImage: "book") {
@@ -1779,6 +1929,15 @@ struct ReaderView: View {
                         }
                     ))
                     .accessibilityIdentifier("readerResegmentToggle")
+                    Picker("简繁转换", selection: $chineseConverterType) {
+                        ForEach(ChineseConvertMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    Button("本章生效净化规则（\(model.effectiveReplaceRuleIDs.count)）") {
+                        activeSheet = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { activeSheet = .effectiveReplaces }
+                    }
                     Button("编辑本章正文") {
                         editedContent = model.content
                         contentEditError = nil
@@ -1971,28 +2130,270 @@ struct ReaderView: View {
 
     private var contentSearchSheet: some View {
         ReadingNavigationStack {
-            Group {
-                if contentSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ReadingUnavailableView("搜索正文", systemImage: "magnifyingglass", description: Text("输入本章正文关键字"))
-                } else if contentSearchResults.isEmpty {
-                    ReadingUnavailableView.search(text: contentSearchQuery)
-                } else {
-                    List(contentSearchResults) { paragraph in
-                        Button {
-                            navigate(to: model.currentIndex, position: paragraph.id)
-                            activeSheet = nil
-                        } label: {
-                            Text(paragraph.text)
-                                .foregroundStyle(.primary)
-                                .lineLimit(3)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                Picker("搜索范围", selection: $contentSearchScope) {
+                    Text("本章").tag(0)
+                    Text("全书").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .onChange(of: contentSearchScope) { _ in
+                    triggerFullBookSearchIfNeeded()
+                }
+
+                Group {
+                    if contentSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ReadingUnavailableView(
+                            contentSearchScope == 0 ? "搜索本章" : "搜索全书",
+                            systemImage: "magnifyingglass",
+                            description: Text(contentSearchScope == 0
+                                ? "输入本章正文关键字"
+                                : "输入关键字搜索全书（网络书籍搜索已缓存章节，本地书籍搜索全文）")
+                        )
+                    } else if contentSearchScope == 0 {
+                        if contentSearchResults.isEmpty {
+                            ReadingUnavailableView.search(text: contentSearchQuery)
+                        } else {
+                            List(contentSearchResults) { paragraph in
+                                Button {
+                                    navigate(to: model.currentIndex, position: paragraph.id)
+                                    activeSheet = nil
+                                } label: {
+                                    Text(paragraph.text)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                    } else {
+                        if isSearchingFullBook {
+                            VStack(spacing: 12) {
+                                Spacer()
+                                ProgressView("正在搜索全书…")
+                                Spacer()
+                            }
+                        } else if let report = fullBookSearchReport, !report.matches.isEmpty {
+                            List {
+                                Section {
+                                    ForEach(report.matches) { match in
+                                        Button {
+                                            navigate(to: match.chapterIndex, position: match.position)
+                                            activeSheet = nil
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(match.chapterTitle)
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(ReadingTheme.accent)
+                                                Text(match.snippet)
+                                                    .font(.subheadline)
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(3)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                    }
+                                } header: {
+                                    Text("匹配 \(report.matches.count) 处\(report.truncated ? "（已截断）" : "") · 已搜 \(report.searchedChapters)/\(report.totalChapters) 章")
+                                }
+                            }
+                        } else {
+                            ReadingUnavailableView.search(text: contentSearchQuery)
                         }
                     }
                 }
             }
             .navigationTitle("正文搜索")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $contentSearchQuery, prompt: "搜索本章")
+            .searchable(text: $contentSearchQuery, prompt: contentSearchScope == 0 ? "搜索本章" : "搜索全书")
+            .onChange(of: contentSearchQuery) { _ in
+                triggerFullBookSearchIfNeeded()
+            }
+            .onSubmit(of: .search) {
+                triggerFullBookSearchIfNeeded()
+            }
+            .onDisappear {
+                fullBookSearchTask?.cancel()
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { activeSheet = nil }
+                }
+            }
+        }
+    }
+
+    private var hasPayAction: Bool {
+        guard let raw = model.activeSource?.ruleContent?.payAction?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        return !raw.isEmpty
+    }
+
+    private func executePayAction() {
+        guard !isExecutingPayAction,
+              let source = model.activeSource,
+              let chapter = model.currentChapter else { return }
+        isExecutingPayAction = true
+        let bookSnapshot = model.book
+        Task {
+            do {
+                let outcome = try await SourceActionService().executePayAction(
+                    book: bookSnapshot,
+                    chapter: chapter,
+                    source: source
+                )
+                switch outcome {
+                case .openURL(let url):
+                    await Task.detached {
+                        _ = AppJavaScriptUIBridge.shared.startBrowser(
+                            url: url.absoluteString,
+                            title: "购买/解锁章节",
+                            awaitResult: true,
+                            sourceID: source.bookSourceUrl
+                        )
+                    }.value
+                    await MainActor.run {
+                        isExecutingPayAction = false
+                        refreshCurrentChapter()
+                    }
+                case .succeeded:
+                    await MainActor.run {
+                        isExecutingPayAction = false
+                        refreshCurrentChapter()
+                    }
+                case .message(let text):
+                    await MainActor.run {
+                        isExecutingPayAction = false
+                        payActionMessage = text
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isExecutingPayAction = false
+                    payActionMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private var inlineImageAndConverterObserver: some View {
+        Color.clear
+            .onReceive(NotificationCenter.default.publisher(for: .readerInlineImageDidLoad)) { _ in
+                inlineImageRevision &+= 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AppJavaScriptUIBridge.bookContentRefreshNotification)) { note in
+                let targetID = note.object as? String ?? ""
+                if targetID.isEmpty || targetID == model.activeSource?.bookSourceUrl {
+                    refreshCurrentChapter()
+                }
+            }
+            .onChange(of: model.currentIndex) { _ in
+                ReaderInlineImageCache.shared.updateContext(source: model.activeSource, book: model.book, chapter: model.currentChapter)
+            }
+            .onAppear {
+                ReaderInlineImageCache.shared.updateContext(source: model.activeSource, book: model.book, chapter: model.currentChapter)
+            }
+            .onChange(of: chineseConverterType) { raw in
+                let mode = ChineseConvertMode(rawValue: raw) ?? .off
+                guard mode != model.chineseConvertMode else { return }
+                stopSpeechForContentChange()
+                model.setChineseConvertMode(mode, position: readerPosition)
+                Task { await model.load(rules: replaceRules.rules) }
+            }
+            .alert("章节解锁提示", isPresented: Binding(
+                get: { payActionMessage != nil },
+                set: { if !$0 { payActionMessage = nil } }
+            )) {
+                Button("刷新本章") {
+                    payActionMessage = nil
+                    refreshCurrentChapter()
+                }
+                Button("关闭", role: .cancel) { payActionMessage = nil }
+            } message: {
+                Text(payActionMessage ?? "")
+            }
+    }
+
+    private func triggerFullBookSearchIfNeeded() {
+        fullBookSearchTask?.cancel()
+        guard contentSearchScope == 1 else { return }
+        let query = contentSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            fullBookSearchReport = nil
+            isSearchingFullBook = false
+            return
+        }
+        isSearchingFullBook = true
+        let bookSnapshot = model.book
+        let chaptersSnapshot = model.chapters
+        let sourceSnapshot = model.activeSource
+        let rulesSnapshot = replaceRules.rules
+        let modeSnapshot = model.chineseConvertMode
+        let currentIndex = model.currentIndex
+        let currentContent = model.content
+        let cache = model.chapterCache
+        fullBookSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled else { return }
+            let report = await BookContentSearchService(chapterCache: cache).search(
+                query: query,
+                book: bookSnapshot,
+                chapters: chaptersSnapshot,
+                source: sourceSnapshot,
+                rules: rulesSnapshot,
+                chineseConvertMode: modeSnapshot,
+                currentChapterIndex: currentIndex,
+                currentChapterContent: currentContent
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                fullBookSearchReport = report
+                isSearchingFullBook = false
+            }
+        }
+    }
+
+    private var effectiveReplacesSheet: some View {
+        let effectiveIDs = Set(model.effectiveReplaceRuleIDs)
+        let matchedRules = replaceRules.rules.filter { effectiveIDs.contains($0.id) }
+        return ReadingNavigationStack {
+            List {
+                if matchedRules.isEmpty {
+                    ReadingUnavailableView(
+                        "本章无生效净化规则",
+                        systemImage: "text.badge.checkmark",
+                        description: Text("当前章节没有命中任何已启用的替换净化规则。")
+                    )
+                } else {
+                    ForEach(matchedRules) { rule in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(rule.name.isEmpty ? rule.pattern : rule.name)
+                                    .font(.headline)
+                                Text("\(rule.pattern) → \(rule.replacement.isEmpty ? "（删除）" : rule.replacement)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { rule.isEnabled },
+                                set: { enabled in
+                                    Task {
+                                        await replaceRules.setEnabled(enabled, for: rule.id)
+                                        await model.load(rules: replaceRules.rules)
+                                    }
+                                }
+                            ))
+                            .labelsHidden()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("本章生效净化")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { activeSheet = nil }

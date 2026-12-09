@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>幻彩希阅读</string>
+	<string>$(APP_DISPLAY_NAME)</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -32,6 +32,9 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>org.idpf.epub-container</string>
+				<string>com.adobe.pdf</string>
+				<string>public.zip-archive</string>
+				<string>public.cbz-archive</string>
 			</array>
 		</dict>
 	</array>
@@ -42,7 +45,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>幻彩希阅读</string>
+	<string>$(APP_DISPLAY_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
@@ -72,6 +75,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描书源和净化规则的导入二维码。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于在局域网内启动 Web 阅读与 Wi-Fi 传书服务，方便在电脑浏览器阅读书架书籍。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于保存阅读页面中的图片到照片图库。</string>
 	<key>UIApplicationSceneManifest</key>
@@ -111,6 +116,25 @@
 				</array>
 				<key>public.mime-type</key>
 				<string>application/epub+zip</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>CBZ 漫画归档</string>
+			<key>UTTypeIdentifier</key>
+			<string>public.cbz-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>cbz</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/vnd.comicbook+zip</string>
 			</dict>
 		</dict>
 	</array>

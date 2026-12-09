@@ -153,6 +153,73 @@ public struct KeyboardAssist: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+public struct DictRule: Codable, Hashable, Identifiable, Sendable {
+    public var name: String
+    public var urlRule: String
+    public var showRule: String
+    public var enabled: Bool
+    public var sortNumber: Int
+    public var id: String { name }
+
+    public init(
+        name: String = "",
+        urlRule: String = "",
+        showRule: String = "",
+        enabled: Bool = true,
+        sortNumber: Int = 0
+    ) {
+        self.name = name
+        self.urlRule = urlRule
+        self.showRule = showRule
+        self.enabled = enabled
+        self.sortNumber = sortNumber
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, urlRule, showRule, enabled, sortNumber
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decodeIfPresent(String.self, forKey: .name) ?? ""
+        urlRule = try values.decodeIfPresent(String.self, forKey: .urlRule) ?? ""
+        showRule = try values.decodeIfPresent(String.self, forKey: .showRule) ?? ""
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        sortNumber = try values.decodeIfPresent(Int.self, forKey: .sortNumber) ?? 0
+    }
+
+    public static let builtInDefaults: [DictRule] = [
+        DictRule(
+            name: "海词英文",
+            urlRule: "https://apii.dict.cn/mini.php?q={{key}}",
+            showRule: "tag.body@all",
+            enabled: true,
+            sortNumber: 0
+        ),
+        DictRule(
+            name: "有道翻译",
+            urlRule: "https://m.youdao.com/translate,{\"method\":\"POST\",\"body\":\"inputtext={{key}}&type=AUTO\"}",
+            showRule: "#translateResult@text",
+            enabled: true,
+            sortNumber: 1
+        ),
+        DictRule(
+            name: "汉典",
+            urlRule: "https://www.zdic.net/hans/{{key}}",
+            showRule: ".content.definitions@html",
+            enabled: true,
+            sortNumber: 2
+        ),
+        DictRule(
+            name: "必应词典",
+            urlRule: "https://cn.bing.com/dict/search?q={{key}}",
+            showRule: ".qdef@text",
+            enabled: true,
+            sortNumber: 3
+        )
+    ]
+}
+
 public struct Server: Codable, Hashable, Identifiable, Sendable {
     public enum ServerType: String, Codable, Sendable { case webDAV = "WEBDAV" }
     public struct WebDAVConfig: Codable, Hashable, Sendable {
@@ -300,6 +367,8 @@ public protocol ConfigurationRepository: Sendable {
     func saveKeyboardAssists(_ values: [KeyboardAssist]) async throws
     func loadServers() async throws -> [Server]
     func saveServers(_ values: [Server]) async throws
+    func loadDictRules() async throws -> [DictRule]
+    func saveDictRules(_ values: [DictRule]) async throws
 }
 
 public actor SQLiteConfigurationRepository: ConfigurationRepository {
@@ -318,6 +387,8 @@ public actor SQLiteConfigurationRepository: ConfigurationRepository {
     public func saveKeyboardAssists(_ values: [KeyboardAssist]) async throws { try await database.replaceKeyboardAssists(values) }
     public func loadServers() async throws -> [Server] { try await database.loadServers() }
     public func saveServers(_ values: [Server]) async throws { try await database.replaceServers(values) }
+    public func loadDictRules() async throws -> [DictRule] { try await database.loadDictRules(initialDefaults: DictRule.builtInDefaults) }
+    public func saveDictRules(_ values: [DictRule]) async throws { try await database.replaceDictRules(values) }
 }
 
 public actor SQLiteSearchBookRepository: SearchBookRepository {

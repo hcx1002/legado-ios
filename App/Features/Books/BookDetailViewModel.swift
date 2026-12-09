@@ -194,6 +194,14 @@ final class BookDetailViewModel: ObservableObject {
 
     func toggleCanUpdate() { book.canUpdate.toggle() }
 
+    func applyEditedBook(_ updated: Book) {
+        book = updated
+    }
+
+    func setCustomCover(_ coverURL: String?) {
+        book.customCoverUrl = coverURL
+    }
+
     func reportDirectorySaveFailure(_ message: String?) {
         diagnostics.append(.init(severity: .error, code: "toc.persistence",
             message: message ?? "目录保存失败，已保留原有缓存。", rule: book.bookUrl))

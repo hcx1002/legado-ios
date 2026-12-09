@@ -147,6 +147,7 @@ struct RootTabView: View {
 }
 
 private struct BookshelfView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var library: BookLibraryModel
     @EnvironmentObject private var sources: SourceLibraryModel
@@ -164,6 +165,7 @@ private struct BookshelfView: View {
     }
     @State private var showsGroupManager = false
     @State private var showsBookOrder = false
+    @State private var showsBookshelfManage = false
     @AppStorage("bookshelfLayout") private var bookshelfLayout = "grid3"
     @AppStorage("bookshelfSort") private var bookshelfSort = 0
 
@@ -193,56 +195,51 @@ private struct BookshelfView: View {
                         bookshelfMenu
                     }
                     if !library.books.isEmpty && library.visibleGroups.count > 1 {
-                        bookshelfGroups.padding(.bottom, 24)
+                        bookshelfGroups.padding(.bottom, 18)
                     }
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if displayedBooks.isEmpty {
-                            EmptyBookshelfHero { showsLocalImporter = true }
-                                .padding(.top, min(80, max(24, geometry.size.height * 0.075)))
-                        } else {
-                            if let book = recentBook {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Text("继续阅读")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                    Button { open(book) } label: {
-                                        ContinueReadingCard(book: book)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("继续阅读，\(book.name)，\(BookReadingPresentation.position(book))")
-                                    .accessibilityIdentifier("bookshelf.continue")
-                                }
-                                .padding(.bottom, 30)
+                            if library.hasLoaded {
+                                EmptyBookshelfHero { showsLocalImporter = true }
+                                    .padding(.top, min(56, max(16, geometry.size.height * 0.05)))
                             }
+                        } else {
                             bookshelfSummary
                             if bookshelfLayout.hasPrefix("grid") {
-                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 24) {
+                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: gridColumnCount <= 2 ? 18 : 14) {
                                     ForEach(displayedBooks) { book in
-                                        BookshelfBookLink(book: book, compact: false, grid: true) { open(book) }
+                                        BookshelfBookLink(
+                                            book: book,
+                                            compact: false,
+                                            grid: true,
+                                            columnCount: gridColumnCount,
+                                            isRecent: book.id == recentBook?.id
+                                        ) { open(book) }
                                     }
                                 }
                             } else {
-                                ForEach(displayedBooks) { book in
-                                    BookshelfBookLink(book: book, compact: bookshelfLayout == "compact", grid: false) { open(book) }
-                                    if book.id != displayedBooks.last?.id {
-                                        Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
-                                            .padding(.leading, bookshelfLayout == "compact" ? 54 : 66)
+                                LazyVStack(spacing: bookshelfLayout == "compact" ? 10 : 12) {
+                                    ForEach(displayedBooks) { book in
+                                        BookshelfBookLink(
+                                            book: book,
+                                            compact: bookshelfLayout == "compact",
+                                            grid: false,
+                                            columnCount: 1,
+                                            isRecent: book.id == recentBook?.id
+                                        ) { open(book) }
                                     }
                                 }
                             }
                         }
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, bookshelfLayout.hasPrefix("grid") ? 20 : 18)
                     .padding(.bottom, 32)
                 }
                 .frame(maxWidth: .infinity)
             }
         }
         .background {
-            ReadingTheme.canvas.ignoresSafeArea()
-                .overlay(alignment: .top) {
-                    ReadingAmbientHeaderBackdrop()
-                }
+            ReadingGlassCanvasBackdrop()
         }
         .navigationBarHidden(true)
         .readingNavigationDestination(isPresented: Binding(
@@ -286,6 +283,10 @@ private struct BookshelfView: View {
         }
         .sheet(isPresented: $showsGroupManager) {
             BookGroupManagerView()
+                .environmentObject(library)
+        }
+        .sheet(isPresented: $showsBookshelfManage) {
+            BookshelfManageView()
                 .environmentObject(library)
         }
         .sheet(isPresented: $showsBookOrder) {
@@ -334,25 +335,40 @@ private struct BookshelfView: View {
     }
 
     private var bookshelfSummary: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 6) {
+        let isDark = colorScheme == .dark
+        return HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(selectedGroupID == BookGroup.idAll ? "全部书籍" : selectedGroup.groupName)
                     .font(.title3.bold())
+                    .foregroundStyle(ReadingTheme.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text("\(displayedBooks.count)本")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("\(displayedBooks.count) 本")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(ReadingTheme.secondaryInk)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.22 : 0.72), lineWidth: 0.75)
+                    }
             }
             Spacer()
-            HStack(spacing: 2) {
+            HStack(spacing: 3) {
                 Button { bookshelfLayout = "grid3" } label: {
                     Image(systemName: "square.grid.2x2.fill")
                         .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.accent : ReadingTheme.secondaryInk)
-                        .frame(width: 40, height: 36)
+                        .frame(width: 40, height: 34)
                         .background {
                             if bookshelfLayout.hasPrefix("grid") {
                                 Capsule()
-                                    .fill(ReadingTheme.surface)
-                                    .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+                                    .fill(.regularMaterial)
+                                    .overlay {
+                                        Capsule().fill(Color.white.opacity(isDark ? 0.14 : 0.48))
+                                    }
+                                    .overlay {
+                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.30 : 0.88), lineWidth: 0.85)
+                                    }
+                                    .shadow(color: .black.opacity(isDark ? 0.25 : 0.08), radius: 6, x: 0, y: 2)
                             }
                         }
                 }
@@ -361,27 +377,49 @@ private struct BookshelfView: View {
                 Button { bookshelfLayout = "list" } label: {
                     Image(systemName: "list.bullet")
                         .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.secondaryInk : ReadingTheme.accent)
-                        .frame(width: 40, height: 36)
+                        .frame(width: 40, height: 34)
                         .background {
                             if !bookshelfLayout.hasPrefix("grid") {
                                 Capsule()
-                                    .fill(ReadingTheme.surface)
-                                    .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+                                    .fill(.regularMaterial)
+                                    .overlay {
+                                        Capsule().fill(Color.white.opacity(isDark ? 0.14 : 0.48))
+                                    }
+                                    .overlay {
+                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.30 : 0.88), lineWidth: 0.85)
+                                    }
+                                    .shadow(color: .black.opacity(isDark ? 0.25 : 0.08), radius: 6, x: 0, y: 2)
                             }
                         }
                 }
                 .accessibilityLabel("列表布局")
                 .accessibilityAddTraits(bookshelfLayout.hasPrefix("grid") ? [] : .isSelected)
             }
-            .font(.system(size: 16, weight: .medium))
-            .padding(3)
-            .background(ReadingTheme.accentSoft.opacity(0.9), in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(ReadingTheme.separator.opacity(0.55), lineWidth: 0.5)
+            .font(.system(size: 15, weight: .medium))
+            .padding(3.5)
+            .background {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        Capsule().fill(Color.white.opacity(isDark ? 0.05 : 0.20))
+                    }
             }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(isDark ? 0.26 : 0.88), Color.white.opacity(isDark ? 0.08 : 0.32)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+            }
+            .shadow(color: .black.opacity(isDark ? 0.26 : 0.06), radius: 8, x: 0, y: 3)
             .buttonStyle(.plain)
         }
-        .padding(.bottom, 20)
+        .padding(.horizontal, 4)
+        .padding(.bottom, 16)
     }
 
     @ViewBuilder
@@ -394,6 +432,8 @@ private struct BookshelfView: View {
                     Task { await library.checkForUpdates(sources: sources.sources, group: selectedGroup) }
                 }
                 Button("本地书", systemImage: "plus") { showsLocalImporter = true }
+                Button("书架管理", systemImage: "checklist") { showsBookshelfManage = true }
+                    .disabled(library.books.isEmpty)
                 Button("书架分组", systemImage: "rectangle.3.group") { showsGroupManager = true }
                 Menu("本分组设置", systemImage: "slider.horizontal.3") {
                     Picker("书籍排序", selection: Binding(
@@ -434,34 +474,52 @@ private struct BookshelfView: View {
     }
 
     private var bookshelfGroups: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 24) {
+        let isDark = colorScheme == .dark
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
                 ForEach(library.visibleGroups) { group in
+                    let isSelected = selectedGroupID == group.id
                     Button(group.groupName) { selectedGroupID = group.id }
-                        .font(.subheadline.weight(selectedGroupID == group.id ? .semibold : .regular))
-                        .foregroundStyle(selectedGroupID == group.id ? Color.primary : .secondary)
-                        .frame(minHeight: 44)
-                        .overlay(alignment: .bottom) {
-                            if selectedGroupID == group.id {
+                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? ReadingTheme.ink : ReadingTheme.secondaryInk)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 36)
+                        .background {
+                            if isSelected {
                                 Capsule()
-                                    .fill(ReadingTheme.prismGradient)
-                                    .frame(height: 2.5)
+                                    .fill(.ultraThinMaterial)
+                                    .overlay {
+                                        Capsule().fill(Color.white.opacity(isDark ? 0.14 : 0.46))
+                                    }
+                            } else {
+                                Capsule()
+                                    .fill(.ultraThinMaterial.opacity(0.55))
                             }
                         }
-                        .accessibilityAddTraits(selectedGroupID == group.id ? .isSelected : [])
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    Color.white.opacity(isSelected ? (isDark ? 0.30 : 0.90) : (isDark ? 0.12 : 0.42)),
+                                    lineWidth: isSelected ? 1.05 : 0.7
+                                )
+                        }
+                        .shadow(color: isSelected ? .black.opacity(isDark ? 0.25 : 0.07) : .clear, radius: 8, x: 0, y: 3)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 24)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 4)
         }
     }
 
-    private var gridColumns: [GridItem] {
+    private var gridColumnCount: Int {
         let count = Int(bookshelfLayout.dropFirst(4)) ?? 3
         let maximum = dynamicTypeSize.isAccessibilitySize ? 2 : 6
-        return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(2, min(count, maximum)))
+        return max(2, min(count, maximum))
+    }
+
+    private var gridColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: gridColumnCount <= 2 ? 16 : 12, alignment: .top), count: gridColumnCount)
     }
 
     @ViewBuilder
@@ -523,6 +581,8 @@ private struct BookshelfBookLink: View {
     let book: Book
     let compact: Bool
     let grid: Bool
+    var columnCount: Int = 3
+    var isRecent: Bool = false
     let open: () -> Void
     @State private var showsGroupSelector = false
 
@@ -530,10 +590,11 @@ private struct BookshelfBookLink: View {
 
     var body: some View {
         Button(action: open) {
-            if grid { BookshelfGridItem(book: book) }
-            else { BookshelfRow(book: book, compact: compact) }
+            if grid { BookshelfGridItem(book: book, source: source, columnCount: columnCount) }
+            else { BookshelfRow(book: book, source: source, compact: compact) }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(isRecent ? "bookshelf.continue" : "bookshelf.book.\(book.id)")
         .contextMenu {
             NavigationLink {
                 if let source { BookDetailView(book: book, source: source) }
@@ -554,44 +615,15 @@ private struct BookshelfBookLink: View {
 
 private struct BookshelfGridItem: View {
     let book: Book
+    var source: BookSource? = nil
+    var columnCount: Int = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GeometryReader { geometry in
-                BookCoverArtwork(
-                    title: book.name,
-                    author: book.author,
-                    remoteURL: book.coverUrl,
-                    width: geometry.size.width,
-                    height: geometry.size.height
-                )
-            }
-            .aspectRatio(0.70, contentMode: .fit)
-            .frame(maxWidth: 180)
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .topTrailing) {
-                if book.lastCheckCount > 0 {
-                    Circle()
-                        .fill(ReadingTheme.coral)
-                        .frame(width: 7, height: 7)
-                        .overlay { Circle().stroke(ReadingTheme.canvas, lineWidth: 2) }
-                        .offset(x: 3, y: -3)
-                        .accessibilityLabel("更新 \(book.lastCheckCount) 章")
-                }
-            }
-            Text(book.name)
-                .font(.caption.weight(.semibold))
-                .lineLimit(2)
-                .padding(.top, 10)
-            Text(book.author.isEmpty ? "未知作者" : book.author)
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                .padding(.top, 3)
-            ReadingProgressLine(value: BookReadingPresentation.progress(book))
-                .padding(.top, 12)
-            Text(BookReadingPresentation.progressLabel(book))
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                .padding(.top, 7)
-        }
+        LiquidGlassBookCard(
+            book: book,
+            source: source,
+            columnCount: columnCount
+        )
     }
 }
 
@@ -605,64 +637,6 @@ private struct BookshelfBookDestination: View {
             ReaderView(demoBook: book, chapters: DemoContent.readerChapters, initialIndex: 0, content: DemoContent.readerText)
         } else {
             BookshelfReadView(book: book, source: source, coordinator: library.updateCoordinator)
-        }
-    }
-}
-
-private struct ContinueReadingCard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let book: Book
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(book.name)
-                    .font(.title3.bold())
-                    .foregroundStyle(ReadingTheme.ink)
-                    .lineLimit(2)
-                Text(book.author.isEmpty ? "未知作者" : book.author)
-                    .font(.subheadline).foregroundStyle(ReadingTheme.secondaryInk)
-                    .padding(.top, 6)
-                Text(BookReadingPresentation.position(book))
-                    .font(.caption).foregroundStyle(ReadingTheme.secondaryInk)
-                    .lineLimit(2)
-                    .padding(.top, 18)
-                if book.totalChapterNum > 0 {
-                    HStack(spacing: 10) {
-                        ReadingProgressLine(value: BookReadingPresentation.progress(book))
-                        Text("\(Int((BookReadingPresentation.progress(book) * 100).rounded()))%")
-                            .font(.caption2.monospacedDigit().weight(.medium))
-                            .foregroundStyle(ReadingTheme.secondaryInk)
-                    }
-                    .padding(.top, 12)
-                }
-                HStack(spacing: 10) {
-                    Text("继续阅读")
-                    Image(systemName: "arrow.right")
-                        .font(.caption2.weight(.bold))
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(ReadingTheme.onAccent)
-                .padding(.horizontal, 18)
-                .frame(minHeight: 38)
-                .background(ReadingTheme.accentFill, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
-                }
-                .padding(.top, 18)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !dynamicTypeSize.isAccessibilitySize {
-                BookCoverArtwork(title: book.name, author: book.author, remoteURL: book.coverUrl, width: 92, height: 136)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 20)
-        .readingFrostedGlass(cornerRadius: 22, prismRim: true, layered: true)
-        .overlay(alignment: .topLeading) {
-            PrismBookmarkRibbon(width: 11, height: 18)
-                .padding(.leading, 24)
         }
     }
 }
@@ -928,10 +902,13 @@ private struct EmptyBookshelfHero: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(ReadingTheme.ink)
                     .padding(.horizontal, 26)
-                    .frame(minWidth: 132, minHeight: 44)
-                    .background(ReadingTheme.surface.opacity(colorScheme == .dark ? 0.8 : 0.9), in: Capsule())
+                    .frame(minWidth: 140, minHeight: 44)
+                    .background(.ultraThinMaterial, in: Capsule())
                     .overlay {
-                        Capsule().strokeBorder(ReadingTheme.separator.opacity(0.8), lineWidth: 0.75)
+                        Capsule().fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.38))
+                    }
+                    .overlay {
+                        Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.85), lineWidth: 0.9)
                     }
                     .contentShape(Capsule())
             }
@@ -939,8 +916,11 @@ private struct EmptyBookshelfHero: View {
             .accessibilityIdentifier("bookshelf.addSource")
             .padding(.top, 12)
         }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 34)
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 32)
+        .readingFrostedGlass(cornerRadius: 26, prismRim: false, layered: true)
+        .padding(.bottom, 24)
     }
 }
 
@@ -987,6 +967,7 @@ struct BookshelfReadView: View {
 
 private struct BookshelfRow: View {
     let book: Book
+    var source: BookSource? = nil
     var compact = false
     @ScaledMetric(relativeTo: .body) private var coverWidth = 52
 
@@ -1001,20 +982,24 @@ private struct BookshelfRow: View {
     }
 
     var body: some View {
+        let w = compact ? 40 : coverWidth
+        let h = w * 1.5
         HStack(alignment: .center, spacing: 14) {
             BookCoverArtwork(
                 title: book.name,
                 author: book.author,
                 remoteURL: book.coverUrl,
-                width: compact ? 40 : coverWidth,
-                height: compact ? 56 : coverWidth * 1.42
+                width: w,
+                height: h,
+                source: source,
+                cornerRadius: 6
             )
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: compact ? 4 : 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(book.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(ReadingTheme.ink)
+                        .lineLimit(compact ? 1 : 2)
                     Spacer(minLength: 0)
                     if book.lastCheckCount > 0 {
                         Text("+\(book.lastCheckCount)")
@@ -1022,24 +1007,43 @@ private struct BookshelfRow: View {
                             .foregroundStyle(ReadingTheme.coral)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(ReadingTheme.coral.opacity(0.12), in: Capsule())
+                            .background(ReadingTheme.coral.opacity(0.14), in: Capsule())
+                            .overlay {
+                                Capsule().strokeBorder(ReadingTheme.coral.opacity(0.25), lineWidth: 0.5)
+                            }
                             .fixedSize()
                             .accessibilityLabel("更新 \(book.lastCheckCount) 章")
                     }
                 }
                 Text(book.author.isEmpty ? "未知作者" : book.author)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption)
+                    .foregroundStyle(ReadingTheme.secondaryInk)
+                    .lineLimit(1)
                 if !compact {
                     Text(readingPosition)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ReadingTheme.secondaryInk)
                         .lineLimit(1)
+                    HStack(spacing: 8) {
+                        ReadingProgressLine(value: BookReadingPresentation.progress(book))
+                        Text(BookReadingPresentation.progressLabel(book))
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(ReadingTheme.secondaryInk)
+                            .fixedSize()
+                    }
+                    .padding(.top, 3)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(ReadingTheme.secondaryInk.opacity(0.65))
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, compact ? 10 : 12)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, compact ? 10 : 13)
+        .readingFrostedGlass(cornerRadius: compact ? 16 : 20, prismRim: false, layered: !compact)
+        .contentShape(RoundedRectangle(cornerRadius: compact ? 16 : 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityValue(book.latestChapterTitle.map { "最新章节：\($0)" } ?? "")
     }
@@ -1058,6 +1062,7 @@ struct SearchView: View {
     @State private var searchIsPresented = false
     @State private var visibleResultIDs = Set<String>()
     @AppStorage("precisionSearch") private var precisionSearch = false
+    @AppStorage("searchScope") private var persistedSearchScope = ""
 
     init(fixedSource: BookSource? = nil, initialKeyword: String = "") {
         self.fixedSource = fixedSource
@@ -1068,6 +1073,9 @@ struct SearchView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
+                if fixedSource == nil {
+                    searchScopeBar
+                }
                 switch model.state {
                 case .idle:
                     idleContent
@@ -1113,6 +1121,7 @@ struct SearchView: View {
             startSearch()
         }
         .task {
+            restorePersistedScope()
             await model.loadSearchKeywords()
             if initialKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 searchIsPresented = true
@@ -1120,6 +1129,15 @@ struct SearchView: View {
                 didStartInitialSearch = true
                 startSearch()
             }
+        }
+        .onChange(of: selectedGroups) { groups in
+            guard fixedSource == nil else { return }
+            persistedSearchScope = groups.sorted().joined(separator: ",")
+            rerunSearchIfActive()
+        }
+        .onChange(of: selectedSourceID) { _ in
+            guard fixedSource == nil else { return }
+            rerunSearchIfActive()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1235,7 +1253,10 @@ struct SearchView: View {
                     } else if model.state == .searching {
                         StatusPill(text: "\(model.completedSourceCount)/\(model.totalSourceCount)", systemImage: "magnifyingglass")
                     } else {
-                        StatusPill(text: scopeDisplay, systemImage: "scope")
+                        Button { showsScope = true } label: {
+                            StatusPill(text: scopeDisplay, systemImage: "scope")
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 if model.state == .searching {
@@ -1409,6 +1430,111 @@ struct SearchView: View {
         return selectedGroups.isEmpty ? "全部书源" : selectedGroups.sorted().joined(separator: ",")
     }
 
+    private var searchScopeBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button { showsScope = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "scope")
+                            .font(.caption.weight(.semibold))
+                        Text(selectedSourceID == nil && selectedGroups.isEmpty ? "全部书源（\(searchableSourceCount)）" : "范围")
+                            .font(.caption.weight(.medium))
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(ReadingTheme.accent.opacity(0.12), in: Capsule())
+                    .foregroundStyle(ReadingTheme.accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("search.scopeButton")
+
+                if let sourceID = selectedSourceID,
+                   let source = library.sources.first(where: { $0.id == sourceID }) {
+                    Button {
+                        selectedSourceID = nil
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(source.bookSourceName)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption2)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                        .foregroundStyle(ReadingTheme.ink)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ForEach(selectedGroups.sorted(), id: \.self) { group in
+                        Button {
+                            selectedGroups.remove(group)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(group)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption2)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                            .foregroundStyle(ReadingTheme.ink)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    precisionSearch.toggle()
+                    rerunSearchIfActive()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: precisionSearch ? "checkmark.circle.fill" : "circle")
+                            .font(.caption2)
+                        Text("精准")
+                            .font(.caption.weight(.medium))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        precisionSearch ? ReadingTheme.accent.opacity(0.16) : Color(uiColor: .secondarySystemFill).opacity(0.65),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(precisionSearch ? ReadingTheme.accent : ReadingTheme.secondaryInk)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func restorePersistedScope() {
+        guard fixedSource == nil, selectedSourceID == nil, selectedGroups.isEmpty else { return }
+        let stored = persistedSearchScope
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !stored.isEmpty else { return }
+        let availableGroups = Set(library.groups)
+        let valid = availableGroups.isEmpty ? Set(stored) : Set(stored).intersection(availableGroups)
+        if !valid.isEmpty {
+            selectedGroups = valid
+        } else {
+            persistedSearchScope = ""
+        }
+    }
+
+    private func rerunSearchIfActive() {
+        let active = model.submittedKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !active.isEmpty, model.state != .idle else { return }
+        model.search(keyword: active, sources: scopedSources, precision: precisionSearch)
+    }
+
     private func startSearch() {
         let value = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
@@ -1518,6 +1644,15 @@ private struct SettingsView: View {
                         readingSection
                         rulesSection
                         settingSection("文件与存储") {
+                            settingLink("Web 服务（电脑看书/传书）", icon: "desktopcomputer") {
+                                WebServiceView()
+                            }
+                            settingLink("备份与恢复", icon: "icloud.and.arrow.up") {
+                                BackupSyncView()
+                            }
+                            settingLink("远程书库", icon: "books.vertical") {
+                                RemoteBookView()
+                            }
                             settingLink("文件管理", icon: "folder", showsSeparator: false) {
                                 FileManagementView()
                             }
@@ -1531,19 +1666,14 @@ private struct SettingsView: View {
                     Image("ProfileHeader")
                         .resizable()
                         .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.safeAreaInsets.top + 156)
+                        .frame(width: geometry.size.width, height: geometry.safeAreaInsets.top + 166)
                         .clipped()
-                        .overlay {
-                            if colorScheme == .dark {
-                                Color.black.opacity(0.78)
-                            }
-                        }
                         .overlay(alignment: .bottom) {
                             LinearGradient(
                                 colors: [ProfileTheme.canvas.opacity(0), ProfileTheme.canvas],
                                 startPoint: .top, endPoint: .bottom
                             )
-                            .frame(height: 44)
+                            .frame(height: 54)
                         }
                         .accessibilityHidden(true)
                 }
@@ -1608,11 +1738,7 @@ private struct SettingsView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
-            .readingFrostedGlass(cornerRadius: 20, prismRim: true, layered: true)
-            .overlay(alignment: .topTrailing) {
-                PrismBookmarkRibbon(width: 10, height: 16)
-                    .padding(.trailing, 22)
-            }
+            .readingFrostedGlass(cornerRadius: 20, prismRim: false, layered: true)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -1648,8 +1774,10 @@ private struct SettingsView: View {
     private var rulesSection: some View {
         settingSection("书源与规则") {
             settingLink("书源管理", icon: "globe") { SourceManagementView() }
+            settingLink("RSS 订阅源", icon: "dot.radiowaves.left.and.right") { RSSHomeView() }
             settingLink("规则订阅", icon: "link") { RuleSubscriptionView() }
             settingLink("替换净化", icon: "text.badge.checkmark") { ReplaceRuleManagementView() }
+            settingLink("词典规则", icon: "character.book.closed") { DictRuleManagementView() }
             settingLink("TXT 目录规则", icon: "list.bullet.rectangle", showsSeparator: false) {
                 TxtTocRuleManagementView()
             }
@@ -2255,6 +2383,7 @@ private struct ReadingPreferencesView: View {
     @AppStorage("titleTopSpacing") private var titleTopSpacing = 0.0
     @AppStorage("titleBottomSpacing") private var titleBottomSpacing = ReaderTypography.defaultTitleBottomSpacing
     @AppStorage("underlineMode") private var underlineMode = 0
+    @AppStorage("chineseConverterType") private var chineseConverterType = 0
     @AppStorage("readerTheme") private var theme = "wechat"
     @AppStorage("themeMode") private var themeMode = "0"
     @AppStorage("pageAnim") private var pageAnimation = 0
@@ -2290,6 +2419,11 @@ private struct ReadingPreferencesView: View {
                     Text("关闭").tag(0)
                     Text("实线").tag(1)
                     Text("虚线").tag(2)
+                }
+                Picker("简繁转换", selection: $chineseConverterType) {
+                    ForEach(ChineseConvertMode.allCases) { mode in
+                        Text(mode.title).tag(mode.rawValue)
+                    }
                 }
             }
             Section("正文边距") {

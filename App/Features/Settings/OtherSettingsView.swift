@@ -6,6 +6,7 @@ struct OtherSettingsView: View {
     @AppStorage("onlyUpdateRead") private var onlyUpdateRead = false
     @AppStorage("bookshelfSort") private var bookshelfSort = 0
     @AppStorage("defaultHomePage") private var defaultHomePage = "bookshelf"
+    @AppStorage("autoDetectShareCode") private var autoDetectShareCode = false
     @State private var settings = ApplicationSettingsStore.shared.settings
     @State private var maintenance: Maintenance?
     @State private var isWorking = false
@@ -26,6 +27,7 @@ struct OtherSettingsView: View {
                     Text("统计").tag("statistics")
                     Text("设置").tag("settings")
                 }
+                Toggle("自动识别剪贴板分享口令", isOn: $autoDetectShareCode)
                 Toggle("启动时更新书架", isOn: $autoRefresh)
                 Toggle("自动更新仅检查已读至最新章的书", isOn: $onlyUpdateRead).disabled(!autoRefresh)
                 Picker("默认书架排序", selection: $bookshelfSort) {
@@ -33,6 +35,9 @@ struct OtherSettingsView: View {
                 }
             }
             Section("网络与存储") {
+                NavigationLink {
+                    BackupSyncView()
+                } label: { Label("备份与恢复", systemImage: "icloud.and.arrow.up") }
                 NavigationLink {
                     NetworkSettingsView()
                 } label: { Label("网络与缓存设置", systemImage: "network") }
@@ -60,7 +65,10 @@ struct OtherSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .disabled(isWorking)
         .overlay { if isWorking { ProgressView("正在处理…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
-        .onAppear { settings = ApplicationSettingsStore.shared.settings }
+        .onAppear {
+            settings = ApplicationSettingsStore.shared.settings
+            if defaultHomePage == "rss" { defaultHomePage = "bookshelf" }
+        }
         .confirmationDialog(maintenance?.rawValue ?? "", isPresented: Binding(
             get: { maintenance != nil }, set: { if !$0 { maintenance = nil } }
         ), titleVisibility: .visible) {

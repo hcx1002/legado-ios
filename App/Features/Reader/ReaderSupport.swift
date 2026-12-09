@@ -205,6 +205,93 @@ final class ReaderInlineImageAttachment: NSTextAttachment {
 }
 
 @MainActor
+extension Notification.Name {
+    static let readerInlineImageDidLoad = Notification.Name("LegadoReaderInlineImageDidLoad")
+}
+
+@MainActor
+final class ReaderInlineImageCache {
+    static let shared = ReaderInlineImageCache()
+
+    private let cache = NSCache<NSString, UIImage>()
+    private var inFlight: Set<String> = []
+    private var failed: Set<String> = []
+    private var activeSource: BookSource?
+    private var activeBook: Book?
+    private var activeChapter: BookChapter?
+
+    private init() {
+        cache.totalCostLimit = 32 * 1024 * 1024
+    }
+
+    func updateContext(source: BookSource?, book: Book?, chapter: BookChapter?) {
+        activeSource = source
+        activeBook = book
+        activeChapter = chapter
+    }
+
+    func cachedImage(for address: String) -> UIImage? {
+        cache.object(forKey: address as NSString)
+    }
+
+    func didFail(for address: String) -> Bool {
+        failed.contains(address)
+    }
+
+    func requestLoad(address: String, targetWidth: CGFloat) {
+        guard cache.object(forKey: address as NSString) == nil,
+              !inFlight.contains(address),
+              !failed.contains(address) else { return }
+        inFlight.insert(address)
+        let source = activeSource ?? BookSource(bookSourceUrl: "", bookSourceName: "")
+        let book = activeBook ?? Book(bookUrl: "", name: "", origin: source.bookSourceUrl)
+        let chapter = activeChapter ?? BookChapter(url: "", title: "", bookUrl: book.bookUrl, index: 0)
+        let clampedWidth = max(targetWidth, 240)
+        Task {
+            defer {
+                Task { @MainActor in self.inFlight.remove(address) }
+            }
+            do {
+                let data = try await ChapterImageLoader().load(
+                    address,
+                    source: source,
+                    book: book,
+                    chapter: chapter
+                )
+                let decoded: UIImage?
+                if let bitmap = await Task.detached(priority: .userInitiated, operation: { () -> UIImage? in
+                    guard let imgSource = CGImageSourceCreateWithData(data as CFData, nil),
+                          let cg = CGImageSourceCreateThumbnailAtIndex(imgSource, 0, [
+                              kCGImageSourceCreateThumbnailFromImageAlways: true,
+                              kCGImageSourceCreateThumbnailWithTransform: true,
+                              kCGImageSourceThumbnailMaxPixelSize: 2048,
+                              kCGImageSourceShouldCacheImmediately: true
+                          ] as CFDictionary) else { return nil }
+                    return UIImage(cgImage: cg)
+                }).value {
+                    decoded = bitmap
+                } else {
+                    decoded = await MainActor.run {
+                        ReaderSVGRenderer.shared.render(svgData: data, targetWidth: clampedWidth)
+                    }
+                }
+                guard let image = decoded else { throw ChapterImageError.emptyImage }
+                await MainActor.run {
+                    let cost = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
+                    self.cache.setObject(image, forKey: address as NSString, cost: max(cost, 1))
+                    NotificationCenter.default.post(name: .readerInlineImageDidLoad, object: address)
+                }
+            } catch {
+                await MainActor.run {
+                    self.failed.insert(address)
+                    NotificationCenter.default.post(name: .readerInlineImageDidLoad, object: address)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
 enum ReaderAttributedContentBuilder {
     static func containsImageMarkup(_ text: String) -> Bool {
         text.range(of: "<img", options: .caseInsensitive) != nil
@@ -287,6 +374,27 @@ enum ReaderAttributedContentBuilder {
                 foreground: foregroundColor,
                 scale: displayScale
             )
+        } else if descriptor.url.lowercased().hasPrefix("http://") || descriptor.url.lowercased().hasPrefix("https://") {
+            if let cached = ReaderInlineImageCache.shared.cachedImage(for: descriptor.rawAddress) {
+                image = cached
+            } else if ReaderInlineImageCache.shared.didFail(for: descriptor.rawAddress) {
+                image = makeFallbackBadgeImage(
+                    title: "插图加载失败",
+                    width: min(usableWidth, 180),
+                    fontSize: max(fontSize * 0.8, 13),
+                    foreground: foregroundColor,
+                    scale: displayScale
+                )
+            } else {
+                ReaderInlineImageCache.shared.requestLoad(address: descriptor.rawAddress, targetWidth: usableWidth)
+                image = makeFallbackBadgeImage(
+                    title: "插图加载中…",
+                    width: min(usableWidth, 180),
+                    fontSize: max(fontSize * 0.8, 13),
+                    foreground: foregroundColor,
+                    scale: displayScale
+                )
+            }
         } else {
             image = nil
         }

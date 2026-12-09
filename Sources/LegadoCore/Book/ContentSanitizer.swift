@@ -157,7 +157,8 @@ public struct ContentSanitizer: Sendable {
         content: String,
         rules: [ReplaceRule],
         removeDuplicateTitle: Bool = true,
-        resegment: Bool = true
+        resegment: Bool = true,
+        chineseConvertMode: ChineseConvertMode = .off
     ) -> ContentProcessingReport {
         let ordered = rules.filter(\.isEnabled).sorted { $0.sortOrder == $1.sortOrder ? $0.id < $1.id : $0.sortOrder < $1.sortOrder }
         var title = chapter.title
@@ -213,6 +214,13 @@ public struct ContentSanitizer: Sendable {
             if result.value != body {
                 body = result.value
                 effective.append(rule.id)
+            }
+        }
+
+        if chineseConvertMode != .off {
+            title = ChineseConverter.convert(title, mode: chineseConvertMode)
+            body = ChapterImageMarkup.mapText(in: body) { text, _ in
+                ChineseConverter.convert(text, mode: chineseConvertMode)
             }
         }
 
