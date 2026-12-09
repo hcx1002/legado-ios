@@ -29,7 +29,7 @@ public enum RuleImportInput: Sendable, Equatable {
     public static func parseDeepLink(_ url: URL) -> LegadoDeepLinkRoute? {
         guard ["legado", "yuedu"].contains(url.scheme?.lowercased() ?? "") else { return nil }
         guard let rawSrc = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "src" })?.value?
+            .queryItems?.first(where: { $0.name.lowercased() == "src" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines),
             !rawSrc.isEmpty else {
             return nil
@@ -80,7 +80,7 @@ public enum RuleImportInput: Sendable, Equatable {
         value = value.trimmingCharacters(in: CharacterSet(charactersIn: "*`<> \n\r\t"))
         if let url = URL(string: value), ["legado", "yuedu"].contains(url.scheme?.lowercased() ?? "") {
             guard isDeepLink(url, for: kind),
-                  let src = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "src" })?.value,
+                  let src = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name.lowercased() == "src" })?.value,
                   !["legado", "yuedu"].contains(URL(string: src.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() ?? "") else {
                 throw BookSourceImportError.invalidDocument("二维码或深链类型不匹配，需要 \(kind)")
             }

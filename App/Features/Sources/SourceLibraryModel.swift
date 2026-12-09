@@ -508,7 +508,15 @@ final class SourceLibraryModel: ObservableObject {
 
     func handleDeepLink(_ url: URL) async {
         if url.isFileURL {
+            let isDirectory = url.hasDirectoryPath || ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true)
+            guard !isDirectory else { return }
             await previewFiles([url])
+            return
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if ["legado", "yuedu"].contains(scheme) {
+            guard RuleImportInput.parseDeepLink(url) != nil else { return }
+        } else if !["http", "https"].contains(scheme) {
             return
         }
         await previewInput(url.absoluteString)

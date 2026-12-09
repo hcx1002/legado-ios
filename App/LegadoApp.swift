@@ -134,11 +134,14 @@ struct LegadoApp: App {
             await handleIncomingFileURL(url)
             return
         }
-        await sourceLibrary.load()
         guard let route = RuleImportInput.parseDeepLink(url) else {
-            await sourceLibrary.handleDeepLink(url)
+            DiagnosticLog.shared.record(
+                category: "导入",
+                message: "忽略非导入链接：\(url.scheme ?? "unknown")://\(url.host ?? "")\(url.path)"
+            )
             return
         }
+        await sourceLibrary.load()
         switch route {
         case .bookSource:
             await sourceLibrary.handleDeepLink(url)
@@ -177,9 +180,14 @@ struct LegadoApp: App {
             bookLibrary.clearError()
             return
         }
+        let granted = url.startAccessingSecurityScopedResource()
+        defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        let isDirectory = url.hasDirectoryPath || ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true)
+        guard !isDirectory else {
+            DiagnosticLog.shared.record(category: "导入", message: "忽略目录路径：\(url.lastPathComponent)")
+            return
+        }
         if ext == "json" {
-            let granted = url.startAccessingSecurityScopedResource()
-            defer { if granted { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
                 sourceLibrary.notice = .init(kind: .error, title: "读取文件失败", detail: url.lastPathComponent)
                 return

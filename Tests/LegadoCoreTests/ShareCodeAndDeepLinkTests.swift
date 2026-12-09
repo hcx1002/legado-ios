@@ -60,6 +60,21 @@ struct ShareCodeAndDeepLinkTests {
             let url = try #require(URL(string: raw))
             #expect(RuleImportInput.parseDeepLink(url) == expected)
         }
+
+        let ignored = [
+            "legado://",
+            "yuedu://",
+            "legado://open",
+            "legado://import/bookSource",
+            "legado://import/bookSource?src=",
+            "legado://import/bookSource?src=%20%20",
+            "https://example.com/books",
+            "sidestore://open"
+        ]
+        for raw in ignored {
+            let url = try #require(URL(string: raw))
+            #expect(RuleImportInput.parseDeepLink(url) == nil)
+        }
     }
 
     @Test func ruleAutoDetectorAndImportersHandleTxtTocAndHttpTTS() throws {

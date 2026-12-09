@@ -284,6 +284,28 @@ struct RuleLibraryRegressionTests {
         #expect(model.rules.map(\.sortOrder) == [0, 1])
         #expect(await repository.load() == model.rules)
     }
+
+    @Test func handleDeepLinkIgnoresNonImportSchemesBareLaunchURLsAndDirectories() async throws {
+        let transport = ImportFixtureTransport(documents: [:])
+        let model = SourceLibraryModel(repository: InMemoryBookSourceRepository(), importTransport: transport)
+        let ignored = [
+            "legado://",
+            "yuedu://",
+            "legado://bookshelf",
+            "legado://import/bookSource",
+            "legado://import/bookSource?src=",
+            "sidestore://open"
+        ]
+        for raw in ignored {
+            await model.handleDeepLink(try #require(URL(string: raw)))
+            #expect(model.notice == nil)
+            #expect(model.pendingImport == nil)
+        }
+        await model.handleDeepLink(FileManager.default.temporaryDirectory)
+        #expect(model.notice == nil)
+        #expect(model.pendingImport == nil)
+        #expect(await transport.requests.isEmpty)
+    }
 }
 
 private actor SuspendedSourceRepository: BookSourceRepository {
