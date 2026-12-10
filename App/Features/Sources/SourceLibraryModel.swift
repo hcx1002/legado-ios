@@ -36,10 +36,22 @@ final class SourceImportFile: @unchecked Sendable {
 
 @MainActor
 final class SourceLibraryModel: ObservableObject {
-    @Published private(set) var sources: [BookSource] = []
+    @Published private(set) var sources: [BookSource] = [] {
+        didSet {
+            sourcesByURL = Dictionary(
+                sources.map { ($0.bookSourceUrl, $0) },
+                uniquingKeysWith: { _, latest in latest }
+            )
+        }
+    }
+    private var sourcesByURL: [String: BookSource] = [:]
     @Published private(set) var isWorking = false
     @Published var notice: Notice?
     @Published var pendingImport: PendingImport?
+
+    func source(for url: String) -> BookSource? {
+        sourcesByURL[url]
+    }
 
     struct PendingImport: Identifiable, Sendable {
         struct Item: Identifiable, Sendable {

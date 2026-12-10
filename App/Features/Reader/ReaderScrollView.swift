@@ -50,6 +50,8 @@ struct ReaderScrollView: UIViewRepresentable {
         private var wasLoadingAhead = false
         private var wasLoadingBehind = false
         private var lastPageKey = ""
+        private var lastReportedChapter: Int?
+        private var lastReportedPosition: Int?
         private var reachedEnd = false
         private var lastPageTurnRequestID: UUID?
         #if DEBUG
@@ -80,6 +82,7 @@ struct ReaderScrollView: UIViewRepresentable {
                 self.update(collection)
             }
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.isPaused = !(parent.configuration.isAutoReading && !parent.configuration.isAutoReadPaused)
             link.add(to: .main, forMode: .common)
             displayLink = link
             view = collection
@@ -91,6 +94,11 @@ struct ReaderScrollView: UIViewRepresentable {
             applying = true
             defer { applying = false }
             let config = parent.configuration
+            let shouldAutoScroll = !config.holdsDisplayedPage && config.isAutoReading && !config.isAutoReadPaused
+            if let link = displayLink, link.isPaused == shouldAutoScroll {
+                link.isPaused = !shouldAutoScroll
+                lastTimestamp = 0
+            }
             if wasLoadingAhead, !parent.loadingAhead { requestedAhead = nil }
             if wasLoadingBehind, !parent.loadingBehind { requestedBehind = nil }
             wasLoadingAhead = parent.loadingAhead
@@ -105,6 +113,8 @@ struct ReaderScrollView: UIViewRepresentable {
                 requestedAhead = nil
                 requestedBehind = nil
                 lastPageKey = ""
+                lastReportedChapter = nil
+                lastReportedPosition = nil
             }
             let anchor = reset ? nil : captureAnchor()
             let newStyleKey = config.scrollTypographyKey + "|\(view.bounds.width)"
@@ -172,14 +182,17 @@ struct ReaderScrollView: UIViewRepresentable {
                 }
                 reachedEnd = false
             }
+            var didSeek = false
             if !restored, let chapter = chapterLayouts[parent.activeIndex] {
                 restored = true
+                didSeek = true
                 seek(chapter: chapter.chapter.id, position: config.requestedPosition, includeHeading: config.requestedPosition == 0)
             }
             if let position = config.jumpPosition {
                 let key = "\(parent.activeIndex):\(position)"
                 if jumpKey != key {
                     jumpKey = key
+                    didSeek = true
                     seek(chapter: parent.activeIndex, position: position, includeHeading: position == 0)
                 }
             } else { jumpKey = nil }
@@ -192,7 +205,9 @@ struct ReaderScrollView: UIViewRepresentable {
                     view?.setContentOffset(CGPoint(x: 0, y: targetY), animated: true)
                 }
             }
-            scheduleReport()
+            if contentChanged || reset || didSeek {
+                scheduleReport()
+            }
         }
 
         func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { blocks.count }
@@ -242,10 +257,10 @@ struct ReaderScrollView: UIViewRepresentable {
         private func reportViewport() {
             guard !parent.configuration.holdsDisplayedPage, let view, restored, let anchor = captureAnchor(),
                   let chapter = chapterLayouts[anchor.chapter] else { return }
-            parent.onPositionChanged(anchor.chapter, anchor.position)
             let config = parent.configuration
             let chapterRows = blocks.indices.filter { blocks[$0].chapter.chapter.id == anchor.chapter }
             let layout = view.collectionViewLayout as! ReaderContinuousLayout
+            var pageChanged = false
             if let first = chapterRows.first, let last = chapterRows.last {
                 let start = layout.frames[first].minY, end = layout.frames[last].maxY
                 let height = max(view.bounds.height, 1)
@@ -256,7 +271,20 @@ struct ReaderScrollView: UIViewRepresentable {
                 let ranges = chapter.chapter.content.isEmpty ? [] : [NSRange(location: 0, length: chapter.chapter.content.utf16.count)]
                 if config.pageRanges != ranges { config.pageRanges = ranges }
                 let key = "\(anchor.chapter):\(page)"
-                if lastPageKey != key { lastPageKey = key; config.onPageChanged() }
+                if lastPageKey != key {
+                    lastPageKey = key
+                    pageChanged = true
+                }
+            }
+            let isSettled = !view.isDragging && !view.isDecelerating
+            let chapterChanged = lastReportedChapter != anchor.chapter
+            if chapterChanged || pageChanged || (isSettled && lastReportedPosition != anchor.position) {
+                lastReportedChapter = anchor.chapter
+                lastReportedPosition = anchor.position
+                parent.onPositionChanged(anchor.chapter, anchor.position)
+            }
+            if pageChanged {
+                config.onPageChanged()
             }
             let runway = view.bounds.height * 3
             if let last = parent.chapters.last, layout.collectionViewContentSize.height - view.bounds.maxY < runway,
@@ -369,7 +397,14 @@ struct ReaderScrollView: UIViewRepresentable {
             let index = row * 3 + column
             let actions = parent.configuration.clickActions
             let action = index == 4 ? 0 : (actions.indices.contains(index) ? actions[index] : 0)
-            if action != 1, action != 2, action != -1 { parent.configuration.onTapAction(action) }
+            if action != 1, action != 2, action != -1 {
+                if let anchor = captureAnchor() {
+                    lastReportedChapter = anchor.chapter
+                    lastReportedPosition = anchor.position
+                    parent.onPositionChanged(anchor.chapter, anchor.position)
+                }
+                parent.configuration.onTapAction(action)
+            }
         }
 
         private func interactiveImage(at point: CGPoint, row: Int, frames: [CGRect]) -> ChapterImageDescriptor? {

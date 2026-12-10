@@ -1,3 +1,5 @@
+import CoreImage
+import ImageIO
 import SwiftUI
 
 struct ReadingUnavailableView<Label: View, Description: View, Actions: View>: View {
@@ -367,8 +369,9 @@ private struct PrismBookmarkShape: InsettableShape {
 
 /// Refined glass backdrop:
 /// - Dark Mode ("深邃暗夜琉璃"): Blue-tinted deep charcoal (#0B0D12) with two ultra-subtle
-///   corner glows in deep indigo (#1B2845) and dark violet (#22183A) at ~0.35 opacity.
-/// - Light Mode: Clean architectural warm alabaster (#F3F1ED) with restrained tonal depth (zero rainbow).
+///   corner glows in deep indigo (#1B2845) and dark violet (#22183A).
+/// - Light Mode: Clean architectural warm alabaster (#F3F1ED) with restrained tonal depth.
+/// Rendered with pure radial gradients (zero live GPU Gaussian blur passes).
 struct ReadingGlassCanvasBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("themeMode") private var themeMode = "0"
@@ -378,53 +381,55 @@ struct ReadingGlassCanvasBackdrop: View {
             ReadingTheme.canvas
             if themeMode != "3" {
                 let isDark = colorScheme == .dark
-                GeometryReader { proxy in
-                    let w = proxy.size.width
-                    let h = proxy.size.height
-                    ZStack {
-                        if isDark {
-                            // Deep blue-charcoal base (#0B0D12)
-                            Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
-
-                            // Top-right corner deep indigo glow (#1B2845, opacity ~0.38)
-                            Circle()
-                                .fill(Color(red: 27.0 / 255.0, green: 40.0 / 255.0, blue: 69.0 / 255.0).opacity(0.42))
-                                .frame(width: w * 1.05, height: w * 1.05)
-                                .blur(radius: 90)
-                                .position(x: w * 0.92, y: h * 0.14)
-
-                            // Bottom-left corner dark twilight violet glow (#22183A, opacity 0.35)
-                            Circle()
-                                .fill(Color(red: 34.0 / 255.0, green: 24.0 / 255.0, blue: 58.0 / 255.0).opacity(0.35))
-                                .frame(width: w * 1.0, height: w * 1.0)
-                                .blur(radius: 96)
-                                .position(x: w * 0.10, y: h * 0.84)
-                        } else {
-                            // Serene monochrome warm alabaster — zero rainbow macaron tint
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.953, green: 0.945, blue: 0.930),
-                                    Color(red: 0.925, green: 0.920, blue: 0.912)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-
-                            Circle()
-                                .fill(Color(red: 0.87, green: 0.85, blue: 0.82).opacity(0.45))
-                                .frame(width: w * 0.95, height: w * 0.95)
-                                .blur(radius: 85)
-                                .position(x: w * 0.88, y: h * 0.18)
-
-                            Circle()
-                                .fill(Color(red: 0.85, green: 0.86, blue: 0.89).opacity(0.40))
-                                .frame(width: w * 0.90, height: w * 0.90)
-                                .blur(radius: 90)
-                                .position(x: w * 0.12, y: h * 0.82)
-                        }
-                    }
-                    .frame(width: w, height: h)
-                    .clipped()
+                if isDark {
+                    Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
+                    RadialGradient(
+                        colors: [
+                            Color(red: 27.0 / 255.0, green: 40.0 / 255.0, blue: 69.0 / 255.0).opacity(0.42),
+                            Color(red: 27.0 / 255.0, green: 40.0 / 255.0, blue: 69.0 / 255.0).opacity(0.14),
+                            .clear
+                        ],
+                        center: UnitPoint(x: 0.92, y: 0.14),
+                        startRadius: 10,
+                        endRadius: 340
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(red: 34.0 / 255.0, green: 24.0 / 255.0, blue: 58.0 / 255.0).opacity(0.36),
+                            Color(red: 34.0 / 255.0, green: 24.0 / 255.0, blue: 58.0 / 255.0).opacity(0.10),
+                            .clear
+                        ],
+                        center: UnitPoint(x: 0.10, y: 0.84),
+                        startRadius: 10,
+                        endRadius: 340
+                    )
+                } else {
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.953, green: 0.945, blue: 0.930),
+                            Color(red: 0.925, green: 0.920, blue: 0.912)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.87, green: 0.85, blue: 0.82).opacity(0.45),
+                            .clear
+                        ],
+                        center: UnitPoint(x: 0.88, y: 0.18),
+                        startRadius: 10,
+                        endRadius: 320
+                    )
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.85, green: 0.86, blue: 0.89).opacity(0.40),
+                            .clear
+                        ],
+                        center: UnitPoint(x: 0.12, y: 0.82),
+                        startRadius: 10,
+                        endRadius: 310
+                    )
                 }
             }
         }
@@ -494,19 +499,15 @@ private struct ReadingFrostedGlassModifier: ViewModifier {
             .background {
                 ZStack {
                     if layered && !isEInk {
-                        // Subtle stacked frosted glass sheet edge echoing layered glass book pages
-                        RoundedRectangle(cornerRadius: max(12, cornerRadius - 2), style: .continuous)
-                            .fill(.ultraThinMaterial)
+                        // Lightweight stacked-page edge (zero live material blur)
+                        let backShape = RoundedRectangle(cornerRadius: max(12, cornerRadius - 2), style: .continuous)
+                        backShape
+                            .fill(isDark ? Color(red: 0.11, green: 0.13, blue: 0.18).opacity(0.75) : Color.white.opacity(0.62))
                             .overlay {
-                                RoundedRectangle(cornerRadius: max(12, cornerRadius - 2), style: .continuous)
-                                    .fill(Color.white.opacity(isDark ? 0.04 : 0.30))
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: max(12, cornerRadius - 2), style: .continuous)
-                                    .strokeBorder(
-                                        Color.white.opacity(isDark ? 0.12 : 0.72),
-                                        lineWidth: 0.8
-                                    )
+                                backShape.strokeBorder(
+                                    Color.white.opacity(isDark ? 0.10 : 0.72),
+                                    lineWidth: 0.7
+                                )
                             }
                             .padding(.horizontal, 8)
                             .offset(y: 5)
@@ -514,20 +515,22 @@ private struct ReadingFrostedGlassModifier: ViewModifier {
                     if isEInk {
                         shape.fill(ReadingTheme.surface)
                     } else {
-                        // True translucent frosted glass: real-time blur + light milky frost glaze + specular studio sheen
+                        // Crisp translucent-look surface with analytic shape shadow (zero live backdrop blur)
                         shape
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                shape.fill(Color.white.opacity(isDark ? 0.055 : 0.34))
-                            }
+                            .fill(isDark ? Color(red: 0.105, green: 0.120, blue: 0.165) : Color(red: 0.992, green: 0.988, blue: 0.982))
+                            .shadow(
+                                color: Color(red: 0.14, green: 0.13, blue: 0.20).opacity(isDark ? 0.30 : 0.065),
+                                radius: layered ? 10 : 6,
+                                x: 0,
+                                y: layered ? 5 : 3
+                            )
                             .overlay {
                                 shape.fill(
                                     LinearGradient(
                                         colors: [
-                                            Color.white.opacity(isDark ? 0.14 : 0.56),
-                                            Color.white.opacity(isDark ? 0.03 : 0.12),
-                                            Color.white.opacity(0.0),
-                                            Color.white.opacity(isDark ? 0.06 : 0.22)
+                                            Color.white.opacity(isDark ? 0.08 : 0.55),
+                                            Color.white.opacity(isDark ? 0.02 : 0.12),
+                                            Color.clear
                                         ],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
@@ -541,62 +544,28 @@ private struct ReadingFrostedGlassModifier: ViewModifier {
                 if isEInk {
                     shape.strokeBorder(ReadingTheme.separator, lineWidth: 0.75)
                 } else {
-                    ZStack {
-                        // Outer bright glass chamfer rim
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: prismRim
-                                    ? [
-                                        Color.white.opacity(isDark ? 0.34 : 0.95),
-                                        ReadingTheme.prismLavender.opacity(isDark ? 0.24 : 0.32),
-                                        ReadingTheme.prismSky.opacity(isDark ? 0.22 : 0.34),
-                                        Color.white.opacity(isDark ? 0.14 : 0.65)
-                                    ]
-                                    : [
-                                        Color.white.opacity(isDark ? 0.28 : 0.94),
-                                        Color.white.opacity(isDark ? 0.10 : 0.40),
-                                        Color.white.opacity(isDark ? 0.06 : 0.28),
-                                        Color.white.opacity(isDark ? 0.16 : 0.62)
-                                    ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.15
-                        )
-                        // Subtle inner glass thickness bevel
-                        shape
-                            .inset(by: 1.1)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(isDark ? 0.10 : 0.45),
-                                        Color.clear,
-                                        Color.black.opacity(isDark ? 0.28 : 0.045)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 0.6
-                            )
-                    }
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: prismRim
+                                ? [
+                                    Color.white.opacity(isDark ? 0.28 : 0.95),
+                                    ReadingTheme.prismLavender.opacity(isDark ? 0.22 : 0.30),
+                                    ReadingTheme.prismSky.opacity(isDark ? 0.20 : 0.32),
+                                    Color.white.opacity(isDark ? 0.10 : 0.55)
+                                ]
+                                : [
+                                    Color.white.opacity(isDark ? 0.20 : 0.92),
+                                    Color.white.opacity(isDark ? 0.08 : 0.38),
+                                    Color.white.opacity(isDark ? 0.05 : 0.22),
+                                    Color.white.opacity(isDark ? 0.12 : 0.52)
+                                ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
                 }
             }
-            .shadow(
-                color: isEInk
-                    ? .clear
-                    : Color(red: 0.20, green: 0.18, blue: 0.26).opacity(isDark ? 0.36 : 0.085),
-                radius: layered ? 18 : 14,
-                x: 0,
-                y: layered ? 9 : 6
-            )
-            .shadow(
-                color: isEInk
-                    ? .clear
-                    : Color.black.opacity(isDark ? 0.20 : 0.035),
-                radius: 2,
-                x: 0,
-                y: 1
-            )
     }
 }
 
@@ -643,13 +612,19 @@ struct ReadingToolbarIcon: View {
                     Circle().fill(ReadingTheme.groupedCanvas)
                 } else {
                     Circle()
-                        .fill(.ultraThinMaterial)
+                        .fill(isDark ? Color(red: 0.14, green: 0.16, blue: 0.21) : Color.white.opacity(0.92))
+                        .shadow(
+                            color: Color(red: 0.20, green: 0.18, blue: 0.26).opacity(isDark ? 0.26 : 0.07),
+                            radius: 6,
+                            x: 0,
+                            y: 2
+                        )
                         .overlay {
                             Circle().fill(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(isDark ? 0.14 : 0.58),
-                                        Color.white.opacity(isDark ? 0.04 : 0.24)
+                                        Color.white.opacity(isDark ? 0.12 : 0.45),
+                                        Color.clear
                                     ],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
@@ -666,22 +641,16 @@ struct ReadingToolbarIcon: View {
                             : AnyShapeStyle(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(isDark ? 0.30 : 0.95),
+                                        Color.white.opacity(isDark ? 0.26 : 0.95),
                                         Color.white.opacity(isDark ? 0.08 : 0.38)
                                     ],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
                             ),
-                        lineWidth: 1.1
+                        lineWidth: 1.0
                     )
             }
-            .shadow(
-                color: isEInk ? .clear : Color(red: 0.20, green: 0.18, blue: 0.26).opacity(isDark ? 0.30 : 0.09),
-                radius: 10,
-                x: 0,
-                y: 4
-            )
             .accessibilityHidden(true)
     }
 }
@@ -862,75 +831,70 @@ struct BookCoverArtwork: View {
         let isEInk = themeMode == "3"
         let isDark = colorScheme == .dark
         let spineWidth = max(3.5, min(5.5, width * 0.052))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
-        return ZStack {
-            // Colored Ambient Shadow sampled directly from the book's actual cover
-            if coloredAmbientShadow && !isEInk {
-                cover
-                    .frame(width: width * 0.84, height: height * 0.86)
-                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                    .saturation(isDark ? 1.25 : 1.45)
-                    .blur(radius: width >= 85 ? 14 : 9)
-                    .opacity(isDark ? 0.56 : 0.42)
-                    .offset(y: width >= 85 ? 10 : 6)
-                    .allowsHitTesting(false)
-            }
-
-            cover
-                .frame(width: width, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                // Physical book spine crease along the left edge
-                .overlay(alignment: .leading) {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(0.30), location: 0.0),
-                            .init(color: .white.opacity(0.28), location: 0.24),
-                            .init(color: .black.opacity(0.26), location: 0.56),
-                            .init(color: .white.opacity(0.20), location: 0.78),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: spineWidth)
-                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                }
-                // Delicate paper-edge sheen on the right edge
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [.white.opacity(0.22), .white.opacity(0.05)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 0.85)
-                        .padding(.vertical, 1)
-                }
-                // Crisp laminated cover micro-bevel
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    .white.opacity(isDark ? 0.22 : 0.42),
-                                    .black.opacity(isDark ? 0.30 : 0.10)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.6
-                        )
-                }
-                // Tight contact shadow directly beneath the book
-                .shadow(
-                    color: isEInk ? .clear : Color.black.opacity(isDark ? 0.32 : 0.10),
-                    radius: 2.5,
-                    x: 0,
-                    y: 2
+        return cover
+            .frame(width: width, height: height)
+            .clipShape(shape)
+            // Physical book spine crease along the left edge
+            .overlay(alignment: .leading) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.30), location: 0.0),
+                        .init(color: .white.opacity(0.28), location: 0.24),
+                        .init(color: .black.opacity(0.26), location: 0.56),
+                        .init(color: .white.opacity(0.20), location: 0.78),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
                 )
-        }
+                .frame(width: spineWidth)
+                .clipShape(shape)
+            }
+            // Delicate paper-edge sheen on the right edge
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [.white.opacity(0.22), .white.opacity(0.05)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 0.85)
+                    .padding(.vertical, 1)
+            }
+            // Crisp laminated cover micro-bevel
+            .overlay {
+                shape
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(isDark ? 0.22 : 0.42),
+                                .black.opacity(isDark ? 0.30 : 0.10)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.6
+                    )
+            }
+            // Fast analytic shadow on opaque shape (replaces per-cover duplicate blur pass)
+            .background {
+                if !isEInk {
+                    shape
+                        .fill(ReadingTheme.surface)
+                        .shadow(
+                            color: coloredAmbientShadow && width >= 85
+                                ? Self.ambientTint(for: title).opacity(isDark ? 0.38 : 0.24)
+                                : Color.black.opacity(isDark ? 0.28 : 0.10),
+                            radius: width >= 85 ? 9 : 3,
+                            x: 0,
+                            y: width >= 85 ? 5 : 2
+                        )
+                }
+            }
     }
 
     private var placeholder: some View {
@@ -1175,14 +1139,16 @@ struct ReadingSoftCard<Content: View>: View {
     }
 }
 
-/// In-memory cover & dominant deep-jewel color cache so crystal book cards
-/// tint their bottom frosted glaze with each cover's true rich hue at 120fps.
-private final class LiquidGlassCoverEntry: NSObject {
-    let image: UIImage
+/// Pre-composited poster & dominant deep-jewel color cache so full-bleed poster
+/// book cards render at 120fps with zero per-frame live GPU blur passes.
+private final class LiquidGlassCoverEntry: NSObject, @unchecked Sendable {
+    let posterImage: UIImage
+    let rawImage: UIImage
     let deepTint: Color
 
-    init(image: UIImage, deepTint: Color) {
-        self.image = image
+    init(posterImage: UIImage, rawImage: UIImage, deepTint: Color) {
+        self.posterImage = posterImage
+        self.rawImage = rawImage
         self.deepTint = deepTint
     }
 }
@@ -1192,17 +1158,25 @@ private enum LiquidGlassCoverCache {
     private static let cache: NSCache<NSString, LiquidGlassCoverEntry> = {
         let value = NSCache<NSString, LiquidGlassCoverEntry>()
         value.countLimit = 120
+        value.totalCostLimit = 64 * 1024 * 1024
         return value
     }()
 
-    private static let diskDirectory: URL = {
+    nonisolated private static let posterSize = CGSize(width: 360, height: 530)
+
+    nonisolated private static let ciContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .cacheIntermediates: false
+    ])
+
+    nonisolated private static let diskDirectory: URL = {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("LiquidGlassCovers", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
 
-    private static func diskURL(for key: String) -> URL {
+    nonisolated static func diskURL(for key: String) -> URL {
         // Stable FNV-1a 64-bit hash for collision-resistant cache filenames across launches
         var hash: UInt64 = 14695981039346656037
         for byte in key.utf8 {
@@ -1212,23 +1186,14 @@ private enum LiquidGlassCoverCache {
         return diskDirectory.appendingPathComponent(String(hash, radix: 16) + ".cover")
     }
 
-    static func entry(for key: String) -> LiquidGlassCoverEntry? {
-        if let mem = cache.object(forKey: key as NSString) {
-            return mem
-        }
-        let fileURL = diskURL(for: key)
-        guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe),
-              let image = UIImage(data: data) else {
-            return nil
-        }
-        let tint = extractDeepJewelColor(from: image)
-        let entry = LiquidGlassCoverEntry(image: image, deepTint: tint)
-        cache.setObject(entry, forKey: key as NSString)
-        return entry
+    /// Instant in-memory lookup only — never touches disk or decodes on the main thread.
+    static func memoryEntry(for key: String) -> LiquidGlassCoverEntry? {
+        cache.object(forKey: key as NSString)
     }
 
     static func store(_ entry: LiquidGlassCoverEntry, rawData: Data? = nil, for key: String) {
-        cache.setObject(entry, forKey: key as NSString)
+        let pixelCost = Int(posterSize.width * posterSize.height * 4) * 2
+        cache.setObject(entry, forKey: key as NSString, cost: pixelCost)
         guard let rawData else { return }
         let targetURL = diskURL(for: key)
         Task.detached(priority: .utility) {
@@ -1236,10 +1201,149 @@ private enum LiquidGlassCoverCache {
         }
     }
 
-    nonisolated static func extractDeepJewelColor(from image: UIImage) -> Color {
-        guard let cgImage = image.cgImage else {
-            return Color(red: 0.08, green: 0.11, blue: 0.18)
+    nonisolated static func loadFromDisk(for key: String) -> LiquidGlassCoverEntry? {
+        let fileURL = diskURL(for: key)
+        guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { return nil }
+        return buildEntry(from: data)
+    }
+
+    nonisolated static func buildEntry(from data: Data) -> LiquidGlassCoverEntry? {
+        guard let cgImage = downsampleImage(from: data, maxPixelSize: 640) else { return nil }
+        let deepUIColor = extractDeepJewelUIColor(from: cgImage)
+        let (poster, raw) = renderPoster(from: cgImage, deepTint: deepUIColor)
+        return LiquidGlassCoverEntry(posterImage: poster, rawImage: raw, deepTint: Color(uiColor: deepUIColor))
+    }
+
+    nonisolated private static func downsampleImage(from data: Data, maxPixelSize: Int) -> CGImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
+            return UIImage(data: data)?.cgImage
         }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        if let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
+            return thumb
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// Pre-composites a single opaque poster bitmap off the main thread:
+    /// sharp top cover -> smooth CoreImage progressive bottom frosted blur ->
+    /// luminous translucent jewel glaze & frosted sheen catchlight.
+    nonisolated private static func renderPoster(
+        from sourceCG: CGImage,
+        deepTint: UIColor
+    ) -> (poster: UIImage, raw: UIImage) {
+        let size = posterSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+
+        // 1. Aspect-fill into the canonical poster canvas (also serves as the crisp E-Ink raw cover)
+        let rawImage = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            deepTint.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let srcW = CGFloat(sourceCG.width)
+            let srcH = CGFloat(sourceCG.height)
+            guard srcW > 0, srcH > 0 else { return }
+            let scale = max(size.width / srcW, size.height / srcH)
+            let drawW = srcW * scale
+            let drawH = srcH * scale
+            let drawRect = CGRect(
+                x: (size.width - drawW) * 0.5,
+                y: (size.height - drawH) * 0.5,
+                width: drawW,
+                height: drawH
+            )
+            UIImage(cgImage: sourceCG).draw(in: drawRect)
+        }
+
+        guard let rawCG = rawImage.cgImage else {
+            return (rawImage, rawImage)
+        }
+
+        // 2. Single fused CoreImage progressive frosted blur over the bottom ~48%
+        let extent = CGRect(origin: .zero, size: size)
+        let sharpCI = CIImage(cgImage: rawCG)
+        let blurredCI = sharpCI
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 22.0])
+            .cropped(to: extent)
+            .applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 1.20,
+                kCIInputBrightnessKey: 0.03
+            ])
+
+        // CIImage origin is bottom-left: y=0 is card bottom, y=height is card top
+        let maskCI = CIFilter(name: "CILinearGradient", parameters: [
+            "inputPoint0": CIVector(x: 0, y: size.height * 0.28),
+            "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 1),
+            "inputPoint1": CIVector(x: 0, y: size.height * 0.54),
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0)
+        ])?.outputImage?.cropped(to: extent)
+
+        let blendedCG: CGImage
+        if let maskCI,
+           let blendedCI = CIFilter(name: "CIBlendWithMask", parameters: [
+               kCIInputImageKey: blurredCI,
+               kCIInputBackgroundImageKey: sharpCI,
+               kCIInputMaskImageKey: maskCI
+           ])?.outputImage,
+           let rendered = ciContext.createCGImage(blendedCI, from: extent) {
+            blendedCG = rendered
+        } else {
+            blendedCG = rawCG
+        }
+
+        // 3. Final single pass: luminous translucent glass glaze over the blurred bottom band
+        let posterImage = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let cg = ctx.cgContext
+            UIImage(cgImage: blendedCG).draw(in: extent)
+
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+            // Lighter jewel-tinted frosted glaze (keeps blurred cover colors visibly glowing through)
+            let glazeColors = [
+                deepTint.withAlphaComponent(0.0).cgColor,
+                deepTint.withAlphaComponent(0.24).cgColor,
+                deepTint.withAlphaComponent(0.46).cgColor,
+                deepTint.withAlphaComponent(0.62).cgColor
+            ] as CFArray
+            let glazeLocations: [CGFloat] = [0.46, 0.66, 0.84, 1.0]
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: glazeColors, locations: glazeLocations) {
+                cg.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: 0, y: size.height),
+                    options: []
+                )
+            }
+
+            // Delicate translucent frosted-glass mist sheen catching light across the blur transition
+            let sheenColors = [
+                UIColor.white.withAlphaComponent(0.0).cgColor,
+                UIColor.white.withAlphaComponent(0.11).cgColor,
+                UIColor.white.withAlphaComponent(0.04).cgColor
+            ] as CFArray
+            let sheenLocations: [CGFloat] = [0.50, 0.64, 1.0]
+            if let sheen = CGGradient(colorsSpace: colorSpace, colors: sheenColors, locations: sheenLocations) {
+                cg.drawLinearGradient(
+                    sheen,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: 0, y: size.height),
+                    options: []
+                )
+            }
+        }
+
+        return (posterImage, rawImage)
+    }
+
+    nonisolated static func extractDeepJewelUIColor(from cgImage: CGImage) -> UIColor {
         let sampleSize = 10
         var bytes = [UInt8](repeating: 0, count: sampleSize * sampleSize * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -1252,7 +1356,7 @@ private enum LiquidGlassCoverCache {
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
-            return Color(red: 0.08, green: 0.11, blue: 0.18)
+            return UIColor(red: 0.08, green: 0.11, blue: 0.18, alpha: 1)
         }
         // Focus on the lower 65% of the cover where the progressive frosted glaze lives
         let cropY = Int(Double(cgImage.height) * 0.35)
@@ -1275,7 +1379,6 @@ private enum LiquidGlassCoverCache {
             let maxC = max(r, max(g, b))
             let minC = min(r, min(g, b))
             let sat = maxC > 0.001 ? (maxC - minC) / maxC : 0.0
-            // Weight saturated pixels higher so white cover margins don't wash out the hue
             let weight = 0.20 + sat * 1.4
             sumR += r * weight
             sumG += g * weight
@@ -1284,7 +1387,7 @@ private enum LiquidGlassCoverCache {
         }
 
         guard sumWeight > 0.001 else {
-            return Color(red: 0.08, green: 0.11, blue: 0.18)
+            return UIColor(red: 0.08, green: 0.11, blue: 0.18, alpha: 1)
         }
         let uiColor = UIColor(
             red: CGFloat(sumR / sumWeight),
@@ -1299,17 +1402,15 @@ private enum LiquidGlassCoverCache {
         uiColor.getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
 
         let jewelSat = sat > 0.08 ? min(1.0, max(sat * 1.30, 0.46)) : sat
-        let jewelBri = min(max(bri * 0.34, 0.11), 0.22)
-        return Color(hue: Double(hue), saturation: Double(jewelSat), brightness: Double(jewelBri))
+        let jewelBri = min(max(bri * 0.36, 0.12), 0.24)
+        return UIColor(hue: hue, saturation: jewelSat, brightness: jewelBri, alpha: 1)
     }
 }
 
-/// Monolithic 18pt crystal / liquid-glass book card:
-/// - Full-bleed cover filling the entire slab
-/// - Bottom 35% progressive blur + cover-extracted deep jewel glaze (translucent colored glass, never muddy black)
-/// - Crisp 8pt optical edge refraction + micro RGB chromatic edge + razor-sharp 1pt 45° glass bevel
-/// - Subtle diagonal specular glint (`blendMode: .overlay`)
-/// - Enlarged blurred matching-cover translucent underglow (`opacity: 0.4`, `blur: 22`)
+/// Full-bleed poster book card with pre-composited frosted-glass bottom band:
+/// - Single cached pre-composited poster image (zero live per-frame Gaussian blur or Material passes)
+/// - Translucent jewel-tinted progressive blur behind title & progress bar
+/// - Crisp 1pt glass highlight bevel + analytic opaque shape shadow for 120fps scrolling
 struct LiquidGlassBookCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("themeMode") private var themeMode = "0"
@@ -1329,7 +1430,8 @@ struct LiquidGlassBookCard: View {
         self.columnCount = columnCount
         if let remoteURL = book.coverUrl, !remoteURL.isEmpty {
             let key = Self.makeCacheKey(coverURL: remoteURL, source: source)
-            _loadedEntry = State(initialValue: LiquidGlassCoverCache.entry(for: key))
+            // Pure in-memory NSCache hit only — zero disk I/O in init
+            _loadedEntry = State(initialValue: LiquidGlassCoverCache.memoryEntry(for: key))
         } else {
             _loadedEntry = State(initialValue: nil)
         }
@@ -1353,18 +1455,58 @@ struct LiquidGlassBookCard: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let coverView: AnyView = if let image = loadedEntry?.image {
-                AnyView(Image(uiImage: image).resizable().scaledToFill())
-            } else {
-                AnyView(artisticPlaceholder)
+        let isEInk = themeMode == "3"
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        Color.clear
+            .aspectRatio(0.68, contentMode: .fit)
+            .background {
+                if let entry = loadedEntry {
+                    Image(uiImage: isEInk ? entry.rawImage : entry.posterImage)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    artisticPlaceholder(isEInk: isEInk)
+                }
             }
-            crystalSlab(cover: coverView, size: size)
-        }
-        .aspectRatio(0.68, contentMode: .fit)
-        .frame(maxWidth: 210)
-        .frame(maxWidth: .infinity)
+            .overlay {
+                if isEInk, loadedEntry != nil {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.50),
+                            .init(color: Color.black.opacity(0.68), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else if !isEInk {
+                    diagonalSheenOverlay
+                }
+            }
+            .overlay(alignment: .bottom) {
+                crystalFooterContent
+            }
+            .clipShape(shape)
+            .overlay(alignment: .topTrailing) {
+                updateBadgeOverlay
+            }
+            .overlay {
+                crystalBevelOverlay(shape: shape, isEInk: isEInk)
+            }
+            .background {
+                if !isEInk {
+                    shape
+                        .fill(activeDeepTint)
+                        .shadow(
+                            color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14),
+                            radius: 8,
+                            x: 0,
+                            y: 4
+                        )
+                }
+            }
+            .frame(maxWidth: 210)
+            .frame(maxWidth: .infinity)
         .task(id: cacheKey) {
             await loadCoverAndPalette()
         }
@@ -1378,15 +1520,31 @@ struct LiquidGlassBookCard: View {
             loadedEntry = nil
             return
         }
-        if let cached = LiquidGlassCoverCache.entry(for: cacheKey) {
+        let key = cacheKey
+        if let cached = LiquidGlassCoverCache.memoryEntry(for: key) {
             loadedEntry = cached
             return
         }
 
+        // 1. Check disk cache & pre-composite completely off the main thread
+        let diskEntry = await Task.detached(priority: .userInitiated) {
+            LiquidGlassCoverCache.loadFromDisk(for: key)
+        }.value
+        guard !Task.isCancelled else { return }
+        if let diskEntry {
+            LiquidGlassCoverCache.store(diskEntry, for: key)
+            loadedEntry = diskEntry
+            return
+        }
+
+        // 2. Fetch remote / base64 cover
         let imageData: Data?
         if remoteURL.hasPrefix("data:image/"),
            let comma = remoteURL.firstIndex(of: ",") {
-            imageData = Data(base64Encoded: String(remoteURL[remoteURL.index(after: comma)...]))
+            let encoded = String(remoteURL[remoteURL.index(after: comma)...])
+            imageData = await Task.detached(priority: .userInitiated) {
+                Data(base64Encoded: encoded)
+            }.value
         } else if let source, source.coverDecodeJs?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             imageData = try? await ChapterImageLoader().loadCover(remoteURL, source: source)
         } else if let url = URL(string: remoteURL) {
@@ -1396,250 +1554,57 @@ struct LiquidGlassBookCard: View {
         }
 
         guard !Task.isCancelled, let imageData else { return }
-        let decoded: (UIImage, Color)? = await Task.detached(priority: .userInitiated) {
-            guard let img = UIImage(data: imageData) else { return nil }
-            let tint = LiquidGlassCoverCache.extractDeepJewelColor(from: img)
-            return (img, tint)
+        let entry = await Task.detached(priority: .userInitiated) {
+            LiquidGlassCoverCache.buildEntry(from: imageData)
         }.value
 
-        guard !Task.isCancelled, let (img, tint) = decoded else { return }
-        let entry = LiquidGlassCoverEntry(image: img, deepTint: tint)
-        LiquidGlassCoverCache.store(entry, rawData: imageData, for: cacheKey)
+        guard !Task.isCancelled, let entry else { return }
+        LiquidGlassCoverCache.store(entry, rawData: imageData, for: key)
         loadedEntry = entry
     }
 
-    private func crystalSlab(cover: AnyView, size: CGSize) -> some View {
-        let isEInk = themeMode == "3"
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-
-        return ZStack {
-            if !isEInk {
-                underGlowLayer(cover: cover, size: size, shape: shape)
-            }
-
-            ZStack(alignment: .bottom) {
-                opticalCoverLayer(cover: cover, size: size, shape: shape, isEInk: isEInk)
-                if !isEInk {
-                    diagonalSheenOverlay(shape: shape)
-                }
-                crystalFooterContent
-            }
-            .frame(width: size.width, height: size.height)
-            .clipShape(shape)
-            .overlay(alignment: .topTrailing) {
-                updateBadgeOverlay
-            }
-            .overlay {
-                crystalBevelOverlay(shape: shape, isEInk: isEInk)
-            }
-            .shadow(
-                color: isEInk ? .clear : Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14),
-                radius: 8,
-                x: 0,
-                y: 5
-            )
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    private func underGlowLayer(cover: AnyView, size: CGSize, shape: RoundedRectangle) -> some View {
-        cover
-            .frame(width: size.width, height: size.height)
-            .clipShape(shape)
-            .scaleEffect(1.06)
-            .saturation(colorScheme == .dark ? 1.45 : 1.25)
-            .blur(radius: 22)
-            .opacity(colorScheme == .dark ? 0.46 : 0.36)
-            .offset(y: 7)
-            .allowsHitTesting(false)
-    }
-
-    private func opticalCoverLayer(
-        cover: AnyView,
-        size: CGSize,
-        shape: RoundedRectangle,
-        isEInk: Bool
-    ) -> some View {
-        let deepTint = activeDeepTint
-        return ZStack {
-            cover
-                .frame(width: size.width, height: size.height)
-
-            if !isEInk {
-                edgeRefractionAndDispersion(cover: cover, size: size, shape: shape)
-                progressiveBottomBlur(cover: cover, size: size)
-            }
-
-            // Cover-matched deep jewel glaze (translucent colored glass, never dirty gray-black)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.48),
-                    .init(color: deepTint.opacity(0.42), location: 0.72),
-                    .init(color: deepTint.opacity(0.86), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .frame(width: size.width, height: size.height)
-        .clipShape(shape)
-    }
-
-    @ViewBuilder
-    private func edgeRefractionAndDispersion(
-        cover: AnyView,
-        size: CGSize,
-        shape: RoundedRectangle
-    ) -> some View {
-        // Tightened 8pt crisp optical lens rim (no milky white jelly bloom)
-        cover
-            .frame(width: size.width, height: size.height)
-            .scaleEffect(1.055)
-            .mask {
-                shape
-                    .strokeBorder(.black, lineWidth: 8)
-                    .blur(radius: 1.4)
-            }
-            .allowsHitTesting(false)
-
-        // Razor-fine 4pt RGB micro-dispersion along the crystal facet edge
-        cover
-            .frame(width: size.width, height: size.height)
-            .scaleEffect(1.075)
-            .colorMultiply(Color(red: 1.0, green: 0.32, blue: 0.32))
-            .blendMode(.plusLighter)
-            .opacity(0.14)
-            .mask {
-                shape
-                    .strokeBorder(.black, lineWidth: 4)
-                    .blur(radius: 0.7)
-            }
-            .allowsHitTesting(false)
-
-        cover
-            .frame(width: size.width, height: size.height)
-            .scaleEffect(1.035)
-            .colorMultiply(Color(red: 0.25, green: 0.85, blue: 1.0))
-            .blendMode(.plusLighter)
-            .opacity(0.14)
-            .mask {
-                shape
-                    .strokeBorder(.black, lineWidth: 4)
-                    .blur(radius: 0.7)
-            }
-            .allowsHitTesting(false)
-    }
-
-    @ViewBuilder
-    private func progressiveBottomBlur(cover: AnyView, size: CGSize) -> some View {
-        cover
-            .frame(width: size.width, height: size.height)
-            .blur(radius: 5)
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.50),
-                        .init(color: .black, location: 0.74),
-                        .init(color: .black, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-
-        cover
-            .frame(width: size.width, height: size.height)
-            .blur(radius: 13)
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.58),
-                        .init(color: .black, location: 0.84),
-                        .init(color: .black, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-
-        cover
-            .frame(width: size.width, height: size.height)
-            .blur(radius: 22)
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.66),
-                        .init(color: .black, location: 0.92),
-                        .init(color: .black, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .opacity(0.62)
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.56),
-                        .init(color: .black.opacity(0.42), location: 0.76),
-                        .init(color: .black.opacity(0.88), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-    }
-
-    private func diagonalSheenOverlay(shape: RoundedRectangle) -> some View {
-        // Crisp, restrained diagonal glass reflection glint (never milky)
+    private var diagonalSheenOverlay: some View {
+        // Lightweight alpha-blended diagonal glass catchlight (no blendMode offscreen pass)
         LinearGradient(
             stops: [
-                .init(color: .white.opacity(0.26), location: 0.0),
-                .init(color: .white.opacity(0.08), location: 0.18),
-                .init(color: .clear, location: 0.36),
-                .init(color: .white.opacity(0.08), location: 0.56),
-                .init(color: .clear, location: 0.72),
-                .init(color: .white.opacity(0.14), location: 1.0)
+                .init(color: .white.opacity(0.16), location: 0.0),
+                .init(color: .white.opacity(0.04), location: 0.22),
+                .init(color: .clear, location: 0.42),
+                .init(color: .white.opacity(0.05), location: 0.62),
+                .init(color: .clear, location: 0.78),
+                .init(color: .white.opacity(0.08), location: 1.0)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-        .blendMode(.overlay)
-        .clipShape(shape)
         .allowsHitTesting(false)
     }
 
     private var crystalFooterContent: some View {
-        VStack(alignment: .leading, spacing: isSpacious ? 7 : 5) {
+        let clamped = min(1, max(0, progressValue))
+        return VStack(alignment: .leading, spacing: isSpacious ? 7 : 5) {
             Text(book.name)
                 .font(.system(size: isSpacious ? 15 : 12.5, weight: .semibold))
                 .foregroundStyle(.white)
-                .shadow(color: activeDeepTint.opacity(0.75), radius: 4, x: 0, y: 1)
+                .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
 
             HStack(spacing: 6) {
-                GeometryReader { barGeo in
-                    let clamped = min(1, max(0, progressValue))
-                    Capsule()
-                        .fill(Color.white.opacity(0.24))
-                        .overlay(alignment: .leading) {
-                            if clamped > 0 {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.95))
-                                    .frame(width: max(3, barGeo.size.width * clamped))
-                                    .shadow(color: .white.opacity(0.45), radius: 2.5, x: 0, y: 0)
-                            }
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .overlay(alignment: .leading) {
+                        if clamped > 0 {
+                            Capsule()
+                                .fill(Color.white.opacity(0.95))
+                                .scaleEffect(x: max(0.06, clamped), y: 1, anchor: .leading)
                         }
-                }
-                .frame(height: isSpacious ? 3 : 2.5)
+                    }
+                    .frame(height: isSpacious ? 3 : 2.5)
 
                 Text(progressShortLabel)
                     .font(.system(size: isSpacious ? 10.5 : 9.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.90))
+                    .foregroundStyle(.white.opacity(0.92))
                     .fixedSize()
             }
         }
@@ -1656,15 +1621,9 @@ struct LiquidGlassBookCard: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, isSpacious ? 7 : 5.5)
                 .padding(.vertical, 2.5)
-                .background {
-                    Capsule()
-                        .fill(.ultraThinMaterial)
-                        .overlay {
-                            Capsule().fill(ReadingTheme.coral.opacity(0.84))
-                        }
-                }
+                .background(ReadingTheme.coral.opacity(0.92), in: Capsule())
                 .overlay {
-                    Capsule().strokeBorder(Color.white.opacity(0.78), lineWidth: 0.7)
+                    Capsule().strokeBorder(Color.white.opacity(0.75), lineWidth: 0.7)
                 }
                 .padding(isSpacious ? 9 : 7)
                 .accessibilityLabel("更新 \(book.lastCheckCount) 章")
@@ -1676,39 +1635,20 @@ struct LiquidGlassBookCard: View {
         if isEInk {
             shape.strokeBorder(ReadingTheme.separator, lineWidth: 1)
         } else {
-            ZStack {
-                // Hard, crisp 1pt cut-crystal specular edge (steep falloff, zero pillow softness)
-                shape.strokeBorder(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .white.opacity(0.90), location: 0.0),
-                            .init(color: .white.opacity(0.18), location: 0.22),
-                            .init(color: .clear, location: 0.50),
-                            .init(color: .white.opacity(0.12), location: 0.80),
-                            .init(color: .white.opacity(0.50), location: 1.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.0
-                )
-                // Subtle hairline inner facet catch only at the top-left corner
-                shape
-                    .inset(by: 1.0)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .white.opacity(0.24), location: 0.0),
-                                .init(color: .clear, location: 0.24),
-                                .init(color: .clear, location: 0.84),
-                                .init(color: .white.opacity(0.10), location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.5
-                    )
-            }
+            shape.strokeBorder(
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.78), location: 0.0),
+                        .init(color: .white.opacity(0.18), location: 0.25),
+                        .init(color: .white.opacity(0.05), location: 0.55),
+                        .init(color: .white.opacity(0.16), location: 0.82),
+                        .init(color: .white.opacity(0.45), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.0
+            )
             .allowsHitTesting(false)
         }
     }
@@ -1731,8 +1671,8 @@ struct LiquidGlassBookCard: View {
         }
     }
 
-    /// Gallery-grade full-bleed art placeholder (without duplicated bottom title text).
-    private var artisticPlaceholder: some View {
+    /// Gallery-grade full-bleed art placeholder with lightweight translucent bottom glaze.
+    private func artisticPlaceholder(isEInk: Bool) -> some View {
         ZStack {
             Group {
                 switch coverStyle {
@@ -1815,6 +1755,26 @@ struct LiquidGlassBookCard: View {
                     )
                     context.stroke(wave, with: .color(.white.opacity(0.22)), lineWidth: 0.9)
                 }
+            }
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.48),
+                    .init(color: placeholderDeepJewelTint.opacity(isEInk ? 0.45 : 0.32), location: 0.72),
+                    .init(color: placeholderDeepJewelTint.opacity(isEInk ? 0.75 : 0.62), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            if !isEInk {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.52),
+                        .init(color: .white.opacity(0.10), location: 0.66),
+                        .init(color: .white.opacity(0.03), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
         }
     }

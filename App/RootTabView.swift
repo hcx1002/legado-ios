@@ -178,12 +178,16 @@ private struct BookshelfView: View {
     private var displayedBooks: [Book] { library.books(in: selectedGroup, defaultSort: bookshelfSort) }
 
     private var recentBook: Book? {
-        displayedBooks.filter(BookReadingPresentation.hasStarted)
-            .sorted { $0.durChapterTime > $1.durChapterTime }
-            .first
+        displayedBooks
+            .filter(BookReadingPresentation.hasStarted)
+            .max(by: { $0.durChapterTime < $1.durChapterTime })
     }
 
     var body: some View {
+        let books = displayedBooks
+        let recentID = books
+            .filter(BookReadingPresentation.hasStarted)
+            .max(by: { $0.durChapterTime < $1.durChapterTime })?.id
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 0) {
@@ -192,40 +196,42 @@ private struct BookshelfView: View {
                             ReadingToolbarIcon(systemName: "magnifyingglass")
                         }
                         .accessibilityLabel("搜索")
-                        bookshelfMenu
+                        bookshelfMenu(displayedCount: books.count)
                     }
                     if !library.books.isEmpty && library.visibleGroups.count > 1 {
                         bookshelfGroups.padding(.bottom, 18)
                     }
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if displayedBooks.isEmpty {
+                        if books.isEmpty {
                             if library.hasLoaded {
                                 EmptyBookshelfHero { showsLocalImporter = true }
                                     .padding(.top, min(56, max(16, geometry.size.height * 0.05)))
                             }
                         } else {
-                            bookshelfSummary
+                            bookshelfSummary(count: books.count)
                             if bookshelfLayout.hasPrefix("grid") {
                                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: gridColumnCount <= 2 ? 18 : 14) {
-                                    ForEach(displayedBooks) { book in
+                                    ForEach(books) { book in
                                         BookshelfBookLink(
                                             book: book,
+                                            source: sources.source(for: book.origin),
                                             compact: false,
                                             grid: true,
                                             columnCount: gridColumnCount,
-                                            isRecent: book.id == recentBook?.id
+                                            isRecent: book.id == recentID
                                         ) { open(book) }
                                     }
                                 }
                             } else {
                                 LazyVStack(spacing: bookshelfLayout == "compact" ? 10 : 12) {
-                                    ForEach(displayedBooks) { book in
+                                    ForEach(books) { book in
                                         BookshelfBookLink(
                                             book: book,
+                                            source: sources.source(for: book.origin),
                                             compact: bookshelfLayout == "compact",
                                             grid: false,
                                             columnCount: 1,
-                                            isRecent: book.id == recentBook?.id
+                                            isRecent: book.id == recentID
                                         ) { open(book) }
                                     }
                                 }
@@ -255,7 +261,7 @@ private struct BookshelfView: View {
         .task(id: recentBook) {
             warmedReader = nil
             guard let book = recentBook, book.origin != "local",
-                  let source = sources.sources.first(where: { $0.id == book.origin }),
+                  let source = sources.source(for: book.origin),
                   !ProcessInfo.processInfo.arguments.contains("-uiDemo") else { return }
             let chapters = await library.updateCoordinator.storedChapters(bookURL: book.bookUrl)
             guard !Task.isCancelled, let restored = BookshelfReadViewModel.restoredBook(book, chapters: chapters) else { return }
@@ -312,7 +318,7 @@ private struct BookshelfView: View {
 
     private func open(_ book: Book) {
         opening?.cancel()
-        let source = sources.sources.first { $0.id == book.origin }
+        let source = sources.source(for: book.origin)
         guard book.origin != "local", let source, !ProcessInfo.processInfo.arguments.contains("-uiDemo") else {
             readerDestination = .book(book, source)
             return
@@ -334,7 +340,7 @@ private struct BookshelfView: View {
         }
     }
 
-    private var bookshelfSummary: some View {
+    private func bookshelfSummary(count: Int) -> some View {
         let isDark = colorScheme == .dark
         return HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -342,14 +348,17 @@ private struct BookshelfView: View {
                     .font(.title3.bold())
                     .foregroundStyle(ReadingTheme.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text("\(displayedBooks.count) 本")
+                Text("\(count) 本")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(ReadingTheme.secondaryInk)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3.5)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(
+                        isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.76),
+                        in: Capsule()
+                    )
                     .overlay {
-                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.22 : 0.72), lineWidth: 0.75)
+                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.72), lineWidth: 0.75)
                     }
             }
             Spacer()
@@ -361,14 +370,10 @@ private struct BookshelfView: View {
                         .background {
                             if bookshelfLayout.hasPrefix("grid") {
                                 Capsule()
-                                    .fill(.regularMaterial)
+                                    .fill(isDark ? Color.white.opacity(0.16) : Color.white)
                                     .overlay {
-                                        Capsule().fill(Color.white.opacity(isDark ? 0.14 : 0.48))
+                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.24 : 0.90), lineWidth: 0.75)
                                     }
-                                    .overlay {
-                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.30 : 0.88), lineWidth: 0.85)
-                                    }
-                                    .shadow(color: .black.opacity(isDark ? 0.25 : 0.08), radius: 6, x: 0, y: 2)
                             }
                         }
                 }
@@ -381,14 +386,10 @@ private struct BookshelfView: View {
                         .background {
                             if !bookshelfLayout.hasPrefix("grid") {
                                 Capsule()
-                                    .fill(.regularMaterial)
+                                    .fill(isDark ? Color.white.opacity(0.16) : Color.white)
                                     .overlay {
-                                        Capsule().fill(Color.white.opacity(isDark ? 0.14 : 0.48))
+                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.24 : 0.90), lineWidth: 0.75)
                                     }
-                                    .overlay {
-                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.30 : 0.88), lineWidth: 0.85)
-                                    }
-                                    .shadow(color: .black.opacity(isDark ? 0.25 : 0.08), radius: 6, x: 0, y: 2)
                             }
                         }
                 }
@@ -399,23 +400,16 @@ private struct BookshelfView: View {
             .padding(3.5)
             .background {
                 Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        Capsule().fill(Color.white.opacity(isDark ? 0.05 : 0.20))
-                    }
+                    .fill(isDark ? Color(red: 0.12, green: 0.14, blue: 0.19) : Color.white.opacity(0.72))
+                    .shadow(color: .black.opacity(isDark ? 0.22 : 0.05), radius: 5, x: 0, y: 2)
             }
             .overlay {
                 Capsule()
                     .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(isDark ? 0.26 : 0.88), Color.white.opacity(isDark ? 0.08 : 0.32)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.9
+                        Color.white.opacity(isDark ? 0.18 : 0.85),
+                        lineWidth: 0.85
                     )
             }
-            .shadow(color: .black.opacity(isDark ? 0.26 : 0.06), radius: 8, x: 0, y: 3)
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 4)
@@ -423,7 +417,7 @@ private struct BookshelfView: View {
     }
 
     @ViewBuilder
-    private var bookshelfMenu: some View {
+    private func bookshelfMenu(displayedCount: Int) -> some View {
         if library.isCheckingUpdates {
             ProgressView().controlSize(.small).frame(width: 44, height: 44)
         } else {
@@ -444,7 +438,7 @@ private struct BookshelfView: View {
                         ForEach(BookshelfSort.allCases) { sort in Text(sort.title).tag(sort.rawValue) }
                     }
                     Button("调整书籍顺序") { showsBookOrder = true }
-                        .disabled(displayedBooks.count < 2)
+                        .disabled(displayedCount < 2)
                     Toggle("允许下拉更新", isOn: Binding(
                         get: { selectedGroup.enableRefresh },
                         set: { enabled in Task { await library.setGroupRefreshEnabled(selectedGroup, enabled: enabled) } }
@@ -485,25 +479,26 @@ private struct BookshelfView: View {
                         .padding(.horizontal, 15)
                         .frame(minHeight: 36)
                         .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(.ultraThinMaterial)
-                                    .overlay {
-                                        Capsule().fill(Color.white.opacity(isDark ? 0.14 : 0.46))
-                                    }
-                            } else {
-                                Capsule()
-                                    .fill(.ultraThinMaterial.opacity(0.55))
-                            }
+                            Capsule()
+                                .fill(
+                                    isSelected
+                                        ? (isDark ? Color(red: 0.17, green: 0.19, blue: 0.26) : Color.white)
+                                        : (isDark ? Color.white.opacity(0.06) : Color.white.opacity(0.50))
+                                )
+                                .shadow(
+                                    color: isSelected ? .black.opacity(isDark ? 0.22 : 0.06) : .clear,
+                                    radius: 5,
+                                    x: 0,
+                                    y: 2
+                                )
                         }
                         .overlay {
                             Capsule()
                                 .strokeBorder(
-                                    Color.white.opacity(isSelected ? (isDark ? 0.30 : 0.90) : (isDark ? 0.12 : 0.42)),
-                                    lineWidth: isSelected ? 1.05 : 0.7
+                                    Color.white.opacity(isSelected ? (isDark ? 0.24 : 0.90) : (isDark ? 0.10 : 0.45)),
+                                    lineWidth: isSelected ? 1.0 : 0.7
                                 )
                         }
-                        .shadow(color: isSelected ? .black.opacity(isDark ? 0.25 : 0.07) : .clear, radius: 8, x: 0, y: 3)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
@@ -577,16 +572,14 @@ private struct BookOrderView: View {
 
 private struct BookshelfBookLink: View {
     @EnvironmentObject private var library: BookLibraryModel
-    @EnvironmentObject private var sources: SourceLibraryModel
     let book: Book
+    let source: BookSource?
     let compact: Bool
     let grid: Bool
     var columnCount: Int = 3
     var isRecent: Bool = false
     let open: () -> Void
     @State private var showsGroupSelector = false
-
-    private var source: BookSource? { sources.sources.first { $0.bookSourceUrl == book.origin } }
 
     var body: some View {
         Button(action: open) {
@@ -1266,7 +1259,7 @@ struct SearchView: View {
             .padding(.vertical, 4)
 
             ForEach(model.books) { book in
-                if let source = library.sources.first(where: { $0.bookSourceUrl == book.origin }) {
+                if let source = library.source(for: book.origin) {
                     NavigationLink {
                         BookDetailView(searchBook: book, source: source)
                     } label: {

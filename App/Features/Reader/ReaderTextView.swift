@@ -403,6 +403,7 @@ struct ReaderTextView: UIViewRepresentable {
         func installDisplayLink(for view: UITextView) {
             textView = view
             let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.isPaused = true
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
@@ -494,6 +495,7 @@ struct ReaderTextView: UIViewRepresentable {
         func holdDisplayedPage() {
             layoutGeneration &+= 1
             isAutoReadPaused = true
+            displayLink?.isPaused = true
         }
 
         func invalidate() {
@@ -518,6 +520,7 @@ struct ReaderTextView: UIViewRepresentable {
             } else if isPaused || wasPaused != isPaused {
                 lastTimestamp = 0
             }
+            displayLink?.isPaused = !(isRunning && !isPaused)
         }
 
         func resetAutoReadForPageChange() {
