@@ -36,20 +36,20 @@
       ],
       "versions": [
         {
-          "version": "1.0.3",
-          "buildVersion": "35",
-          "date": "2026-12-09T04:09:50Z",
-          "localizedDescription": "幻彩希阅读 1.0.3（构建 35），支持 iOS / iPadOS 15.0 及以上。\n\n- **深链与外部唤起导入修复**\n  过滤通过非导入协议（如 `sidestore://`）、无有效导入参数的裸唤起链接（如 `legado://`、`yuedu://`）或目录路径打开应用时的误触发，避免错误弹出书源导入预览或报错提示；同时支持深链 `src` 参数名大小写不敏感匹配。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.3/legado-ios-v1.0.3-build35-unsigned.ipa",
-          "size": 20598430,
+          "version": "1.0.4",
+          "buildVersion": "36",
+          "date": "2026-12-10T10:03:25Z",
+          "localizedDescription": "幻彩希阅读 1.0.4（构建 36），支持 iOS / iPadOS 15.0 及以上。\n\n- **书架与全局渲染性能优化（修复真机掉帧）**\n  将海报式全幅书籍卡片重塑为后台线程一次性 `CoreImage` 预合成与 `ImageIO` 降采样缓存，消除单卡多层实时高斯模糊、离屏 Mask 与主线程同步读盘解码，并优化底部渐进毛玻璃通透感；将全局背景大半径模糊圆替换为径向渐变，精简列表磨砂卡片与小封面的重复离屏模糊与双层阴影。\n- **书架检索与阅读滚动流畅度提升**\n  为书源列表增加按地址索引的 O(1) 查询，移除书架渲染循环中的重复排序开销；优化连续滚动阅读模式下的位置同步频率并按需启停自动阅读 `CADisplayLink`，降低滚动重绘与耗电发热。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
+          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.4/legado-ios-v1.0.4-build36-unsigned.ipa",
+          "size": 20582731,
           "minOSVersion": "15.0"
         }
       ],
-      "version": "1.0.3",
-      "versionDate": "2026-12-09T04:09:50Z",
-      "versionDescription": "幻彩希阅读 1.0.3（构建 35），支持 iOS / iPadOS 15.0 及以上。\n\n- **深链与外部唤起导入修复**\n  过滤通过非导入协议（如 `sidestore://`）、无有效导入参数的裸唤起链接（如 `legado://`、`yuedu://`）或目录路径打开应用时的误触发，避免错误弹出书源导入预览或报错提示；同时支持深链 `src` 参数名大小写不敏感匹配。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.3/legado-ios-v1.0.3-build35-unsigned.ipa",
-      "size": 20598430,
+      "version": "1.0.4",
+      "versionDate": "2026-12-10T10:03:25Z",
+      "versionDescription": "幻彩希阅读 1.0.4（构建 36），支持 iOS / iPadOS 15.0 及以上。\n\n- **书架与全局渲染性能优化（修复真机掉帧）**\n  将海报式全幅书籍卡片重塑为后台线程一次性 `CoreImage` 预合成与 `ImageIO` 降采样缓存，消除单卡多层实时高斯模糊、离屏 Mask 与主线程同步读盘解码，并优化底部渐进毛玻璃通透感；将全局背景大半径模糊圆替换为径向渐变，精简列表磨砂卡片与小封面的重复离屏模糊与双层阴影。\n- **书架检索与阅读滚动流畅度提升**\n  为书源列表增加按地址索引的 O(1) 查询，移除书架渲染循环中的重复排序开销；优化连续滚动阅读模式下的位置同步频率并按需启停自动阅读 `CADisplayLink`，降低滚动重绘与耗电发热。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
+      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.4/legado-ios-v1.0.4-build36-unsigned.ipa",
+      "size": 20582731,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
