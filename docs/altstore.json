@@ -36,20 +36,20 @@
       ],
       "versions": [
         {
-          "version": "1.0.4",
-          "buildVersion": "36",
-          "date": "2026-12-10T10:03:25Z",
-          "localizedDescription": "幻彩希阅读 1.0.4（构建 36），支持 iOS / iPadOS 15.0 及以上。\n\n- **书架与全局渲染性能优化（修复真机掉帧）**\n  将海报式全幅书籍卡片重塑为后台线程一次性 `CoreImage` 预合成与 `ImageIO` 降采样缓存，消除单卡多层实时高斯模糊、离屏 Mask 与主线程同步读盘解码，并优化底部渐进毛玻璃通透感；将全局背景大半径模糊圆替换为径向渐变，精简列表磨砂卡片与小封面的重复离屏模糊与双层阴影。\n- **书架检索与阅读滚动流畅度提升**\n  为书源列表增加按地址索引的 O(1) 查询，移除书架渲染循环中的重复排序开销；优化连续滚动阅读模式下的位置同步频率并按需启停自动阅读 `CADisplayLink`，降低滚动重绘与耗电发热。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.4/legado-ios-v1.0.4-build36-unsigned.ipa",
-          "size": 20582731,
+          "version": "1.0.5",
+          "buildVersion": "37",
+          "date": "2026-12-16T02:54:12Z",
+          "localizedDescription": "幻彩希阅读 1.0.5（构建 37），支持 iOS / iPadOS 15.0 及以上。\n\n- **图文混排与章节翻页修复（对齐安卓阅读核心逻辑）**：包含正文与插图/章末互动卡片的小说章节统一留在文本/滚动阅读器内排版，避免被误切进纯漫画视图导致整章仅显示章末图片或无法点击翻页/下一章；修复转义 JSON 选项吞掉正文、超过 10 个图片占位符前缀碰撞导致段评错位与尾部残留数字的问题；翻页模式下按可视页高限制块级图片高度，优化点击命中与末页跨章逻辑。\n- **段评气泡与书源交互兼容增强**：原生识别并转换书源 iOS `<comment count=\"...\" onPress=\"...\">` 段评标签为安卓风格左指向圆角对话气泡（比例约 0.88 倍字号并垂直居中），补齐 `java.showReadingBrowser` / `java.showBrowser` / `java.startBrowserDp` 评论半屏弹窗桥接，以及 SVG 的 `rotate` / `scale` 变换支持。\n- **阅读正文长按选字复制**：翻页模式下长按正文原地进入选字状态，支持拖拽起止光标并浮出「复制 / 复制本段 / 取消」胶囊操作条（自动过滤段评占位符且点击选区外取消不误翻页）；连续滚动模式下长按段落支持半屏「选择复制」与一键复制本段。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。",
+          "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.5/legado-ios-v1.0.5-build37-unsigned.ipa",
+          "size": 20659973,
           "minOSVersion": "15.0"
         }
       ],
-      "version": "1.0.4",
-      "versionDate": "2026-12-10T10:03:25Z",
-      "versionDescription": "幻彩希阅读 1.0.4（构建 36），支持 iOS / iPadOS 15.0 及以上。\n\n- **书架与全局渲染性能优化（修复真机掉帧）**\n  将海报式全幅书籍卡片重塑为后台线程一次性 `CoreImage` 预合成与 `ImageIO` 降采样缓存，消除单卡多层实时高斯模糊、离屏 Mask 与主线程同步读盘解码，并优化底部渐进毛玻璃通透感；将全局背景大半径模糊圆替换为径向渐变，精简列表磨砂卡片与小封面的重复离屏模糊与双层阴影。\n- **书架检索与阅读滚动流畅度提升**\n  为书源列表增加按地址索引的 O(1) 查询，移除书架渲染循环中的重复排序开销；优化连续滚动阅读模式下的位置同步频率并按需启停自动阅读 `CADisplayLink`，降低滚动重绘与耗电发热。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（`https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json`），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。\n",
-      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.4/legado-ios-v1.0.4-build36-unsigned.ipa",
-      "size": 20582731,
+      "version": "1.0.5",
+      "versionDate": "2026-12-16T02:54:12Z",
+      "versionDescription": "幻彩希阅读 1.0.5（构建 37），支持 iOS / iPadOS 15.0 及以上。\n\n- **图文混排与章节翻页修复（对齐安卓阅读核心逻辑）**：包含正文与插图/章末互动卡片的小说章节统一留在文本/滚动阅读器内排版，避免被误切进纯漫画视图导致整章仅显示章末图片或无法点击翻页/下一章；修复转义 JSON 选项吞掉正文、超过 10 个图片占位符前缀碰撞导致段评错位与尾部残留数字的问题；翻页模式下按可视页高限制块级图片高度，优化点击命中与末页跨章逻辑。\n- **段评气泡与书源交互兼容增强**：原生识别并转换书源 iOS `<comment count=\"...\" onPress=\"...\">` 段评标签为安卓风格左指向圆角对话气泡（比例约 0.88 倍字号并垂直居中），补齐 `java.showReadingBrowser` / `java.showBrowser` / `java.startBrowserDp` 评论半屏弹窗桥接，以及 SVG 的 `rotate` / `scale` 变换支持。\n- **阅读正文长按选字复制**：翻页模式下长按正文原地进入选字状态，支持拖拽起止光标并浮出「复制 / 复制本段 / 取消」胶囊操作条（自动过滤段评占位符且点击选区外取消不误翻页）；连续滚动模式下长按段落支持半屏「选择复制」与一键复制本段。\n\n支持通过 AltStore Classic / SideStore / LiveContainer 添加应用源自动更新（https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json），也可下载附件中的无签名 IPA 自行签名或使用 TrollStore 安装，可用同页 `SHA256SUMS` 校验文件完整性。",
+      "downloadURL": "https://github.com/hcx1002/legado-ios/releases/download/v1.0.5/legado-ios-v1.0.5-build37-unsigned.ipa",
+      "size": 20659973,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
