@@ -17,13 +17,15 @@ public struct ChapterImageDescriptor: Equatable, Sendable {
     public let url: String
     public let clickJS: String?
     public let style: String?
+    public let width: String?
     public let rawOptions: String?
 
-    public init(rawAddress: String, url: String, clickJS: String? = nil, style: String? = nil, rawOptions: String? = nil) {
+    public init(rawAddress: String, url: String, clickJS: String? = nil, style: String? = nil, width: String? = nil, rawOptions: String? = nil) {
         self.rawAddress = rawAddress
         self.url = url
         self.clickJS = clickJS
         self.style = style
+        self.width = width
         self.rawOptions = rawOptions
     }
 }
@@ -47,7 +49,8 @@ public struct ChapterImageParser: Sendable {
                 let urlPart = String(trimmed[..<commaRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                 let click = nonEmptyString(dict["click"]) ?? nonEmptyString(dict["js"])
                 let style = nonEmptyString(dict["style"])
-                return .init(rawAddress: trimmed, url: urlPart, clickJS: click, style: style, rawOptions: jsonCandidate)
+                let width = nonEmptyString(dict["width"])
+                return .init(rawAddress: trimmed, url: urlPart, clickJS: click, style: style, width: width, rawOptions: jsonCandidate)
             }
         }
         return .init(rawAddress: trimmed, url: trimmed)
@@ -71,21 +74,34 @@ public struct ChapterImageParser: Sendable {
     }
 
     private static func parseOptionsObject(_ json: String) -> [String: Any]? {
-        if let data = json.data(using: .utf8),
-           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            return dict
+        let candidates: [String]
+        if json.contains("\\\"") {
+            candidates = [json, json.replacingOccurrences(of: "\\\"", with: "\"")]
+        } else {
+            candidates = [json]
         }
-        if let value = try? LegadoURLBuilder.decodeLenientJSON(json),
-           case .object(let map) = value {
-            return map.mapValues { $0.stringValue }
+        for candidate in candidates {
+            if let data = candidate.data(using: .utf8),
+               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return dict
+            }
+            if let value = try? LegadoURLBuilder.decodeLenientJSON(candidate),
+               case .object(let map) = value {
+                return map.mapValues { $0.stringValue }
+            }
         }
         return nil
     }
 
     private static func nonEmptyString(_ value: Any?) -> String? {
-        guard let text = value as? String else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        if let text = value as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+        return nil
     }
 
     public func imageTags(in content: String, baseURL: URL? = nil) -> [(range: Range<String.Index>, descriptor: ChapterImageDescriptor)] {

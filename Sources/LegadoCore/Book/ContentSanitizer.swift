@@ -60,20 +60,61 @@ enum ChapterImageMarkup {
             var quote: Character?
             var jsonDepth = 0
             var jsonString = false
+            var jsonBackslashQuotes = false
             var escaped = false
             while index < content.endIndex {
                 let char = content[index]
                 if jsonDepth > 0 {
-                    if escaped { escaped = false }
-                    else if jsonString && char == "\\" { escaped = true }
-                    else if char == "\"" { jsonString.toggle() }
-                    else if !jsonString && char == "{" { jsonDepth += 1 }
-                    else if !jsonString && char == "}" { jsonDepth -= 1 }
+                    if jsonBackslashQuotes {
+                        if char == "\\" {
+                            let next = content.index(after: index)
+                            if next < content.endIndex, content[next] == "\"" {
+                                jsonString.toggle()
+                                index = content.index(after: next)
+                                continue
+                            } else if jsonString, next < content.endIndex, content[next] == "\\" {
+                                let third = content.index(after: next)
+                                if third < content.endIndex, content[third] == "\"" {
+                                    index = content.index(after: third)
+                                    continue
+                                }
+                            }
+                        } else if !jsonString && char == "{" {
+                            jsonDepth += 1
+                        } else if !jsonString && char == "}" {
+                            jsonDepth -= 1
+                            if jsonDepth == 0 { jsonBackslashQuotes = false }
+                        } else if !jsonString, let current = quote, char == current {
+                            // Unescaped closing attribute quote: stop JSON mode so malformed options never swallow the chapter.
+                            jsonDepth = 0
+                            jsonBackslashQuotes = false
+                            quote = nil
+                        }
+                    } else {
+                        if escaped { escaped = false }
+                        else if jsonString && char == "\\" { escaped = true }
+                        else if char == "\"" { jsonString.toggle() }
+                        else if !jsonString && char == "{" { jsonDepth += 1 }
+                        else if !jsonString && char == "}" { jsonDepth -= 1 }
+                    }
                 } else if char == "{", quote != nil,
                           content[opening.upperBound..<index].last(where: { !$0.isWhitespace }) == "," {
-                    // Older sources concatenate JSON directly inside a quoted
-                    // src. Treat its quotes and > characters as JSON data.
-                    jsonDepth = 1
+                    let afterBrace = content[content.index(after: index)...].drop(while: { $0.isWhitespace })
+                    if afterBrace.hasPrefix("&quot;") {
+                        // HTML-entity-encoded JSON has no raw attribute-closing quotes; normal quote tracking handles it safely.
+                    } else if afterBrace.hasPrefix("\\\"") {
+                        jsonDepth = 1
+                        jsonString = false
+                        jsonBackslashQuotes = true
+                        escaped = false
+                    } else {
+                        // Older sources concatenate raw JSON directly inside a quoted
+                        // src. Treat its quotes and > characters as JSON data.
+                        jsonDepth = 1
+                        jsonString = false
+                        jsonBackslashQuotes = false
+                        escaped = false
+                    }
                 } else if let current = quote {
                     if char == current { quote = nil }
                 } else if char == "\"" || char == "'" { quote = char }
@@ -90,35 +131,137 @@ enum ChapterImageMarkup {
     static func mapText(in content: String, transform: (String, Bool) -> String) -> String {
         let ranges = ranges(in: content)
         guard !ranges.isEmpty else { return transform(content, true) }
-        var parts: [String] = []
+        let parser = ChapterImageParser()
+        var output = ""
         var start = content.startIndex
         for range in ranges {
-            let text = transform(String(content[start..<range.lowerBound]), start == content.startIndex)
-            if !text.isEmpty { parts.append(text) }
-            parts.append(String(content[range]))
+            let rawBefore = String(content[start..<range.lowerBound])
+            let text = transform(rawBefore, start == content.startIndex)
+            let tag = String(content[range])
+            let isInline = parser.imageSource(in: tag)
+                .map { ChapterImageParser.parseAddress($0).style?.uppercased() == "TEXT" } ?? false
+            if !text.isEmpty {
+                if !output.isEmpty, !output.hasSuffix("\n") {
+                    let prevEndedInline = !rawBefore.hasPrefix("\n")
+                    if !prevEndedInline { output.append("\n") }
+                }
+                output.append(text)
+            }
+            if !output.isEmpty, !output.hasSuffix("\n") {
+                if !isInline || rawBefore.hasSuffix("\n") {
+                    output.append("\n")
+                }
+            }
+            output.append(tag)
             start = range.upperBound
         }
-        let text = transform(String(content[start...]), start == content.startIndex)
-        if !text.isEmpty { parts.append(text) }
-        return parts.joined(separator: "\n")
+        let rawAfter = String(content[start...])
+        let text = transform(rawAfter, start == content.startIndex)
+        if !text.isEmpty {
+            if !output.isEmpty, !output.hasSuffix("\n") {
+                output.append("\n")
+            }
+            output.append(text)
+        }
+        return output
     }
 }
 
 struct ChapterHTMLFormatter {
+    private static let commentTagExpression = try? NSRegularExpression(pattern: #"(?is)<comment\b([^>]*?)(?:/?>|>\s*</comment>)"#)
+    private static let attributeExpression = try? NSRegularExpression(pattern: #"(?is)\b([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#)
+
     func format(_ html: String, baseURL: URL) -> String {
-        var protected = html
-        var images: [String: String] = [:]
+        let normalizedHTML = replacingInlineCommentTags(in: html, baseURL: baseURL)
+        var protected = normalizedHTML
+        var images: [(marker: String, image: String)] = []
         let token = UUID().uuidString
-        for (index, range) in ChapterImageMarkup.ranges(in: html).enumerated().reversed() {
-            let src = ChapterImageParser().imageSource(in: String(html[range])) ?? ""
-            let marker = "LEGADO_IMAGE_\(token)_\(index)"
+        let parser = ChapterImageParser()
+        for (index, range) in ChapterImageMarkup.ranges(in: normalizedHTML).enumerated().reversed() {
+            let src = parser.imageSource(in: String(normalizedHTML[range])) ?? ""
+            // Trailing delimiter prevents marker _1 from matching the prefix of _10, _11, etc.
+            let marker = "LEGADO_IMAGE_\(token)_\(index)_END"
             let url = LegadoURLBuilder.resolve(src, against: baseURL)
-            images[marker] = src.isEmpty ? "" : ChapterImageParser.markup(for: url)
-            protected.replaceSubrange(range, with: "\n\(marker)\n")
+            let isInline = !src.isEmpty && ChapterImageParser.parseAddress(url).style?.uppercased() == "TEXT"
+            images.append((marker, src.isEmpty ? "" : ChapterImageParser.markup(for: url)))
+            protected.replaceSubrange(range, with: isInline ? marker : "\n\(marker)\n")
         }
         var result = MetadataTextSanitizer().clean(protected) ?? ""
         for (marker, image) in images { result = result.replacingOccurrences(of: marker, with: image) }
         return result
+    }
+
+    /// Converts iOS/source-native `<comment count="12" onPress="..."/>` or `<comment ident="..." count="12"/>`
+    /// paragraph-comment tags into inline `style="TEXT"` interactive SVG image markup so they survive HTML
+    /// sanitization and render inline at the end of each paragraph.
+    private func replacingInlineCommentTags(in html: String, baseURL: URL) -> String {
+        guard html.range(of: "<comment", options: .caseInsensitive) != nil,
+              let regex = Self.commentTagExpression else { return html }
+        let matches = regex.matches(in: html, range: NSRange(html.startIndex..., in: html))
+        guard !matches.isEmpty else { return html }
+        var output = html
+        for match in matches.reversed() {
+            guard let fullRange = Range(match.range, in: output),
+                  let attrRange = Range(match.range(at: 1), in: output) else { continue }
+            let attrs = parseAttributes(String(output[attrRange]))
+            let rawCount = (attrs["count"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let onPress = (attrs["onpress"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let ident = (attrs["ident"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let clickJS: String
+            if !onPress.isEmpty {
+                clickJS = onPress
+            } else if !ident.isEmpty {
+                let resolved = LegadoURLBuilder.resolve(ident, against: baseURL)
+                let escapedURL = (try? String(data: JSONEncoder().encode(resolved), encoding: .utf8)) ?? "\"\""
+                clickJS = "java.showReadingBrowser(\(escapedURL),\"段评\")"
+            } else {
+                continue
+            }
+            guard !rawCount.isEmpty, rawCount != "0" else { continue }
+            let displayCount: String
+            if let num = Int(rawCount), num > 99 {
+                displayCount = "99+"
+            } else {
+                displayCount = rawCount
+            }
+            let svg = Self.makeCommentBadgeSVG(count: displayCount)
+            let encodedSVG = Data(svg.utf8).base64EncodedString()
+            let options: [String: String] = ["click": clickJS, "style": "TEXT"]
+            guard let optionsData = try? JSONSerialization.data(withJSONObject: options, options: [.sortedKeys]),
+                  let optionsJSON = String(data: optionsData, encoding: .utf8) else { continue }
+            let address = "data:image/svg+xml;base64,\(encodedSVG),\(optionsJSON)"
+            output.replaceSubrange(fullRange, with: ChapterImageParser.markup(for: address))
+        }
+        return output
+    }
+
+    private func parseAttributes(_ raw: String) -> [String: String] {
+        guard let regex = Self.attributeExpression else { return [:] }
+        var result: [String: String] = [:]
+        for match in regex.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
+            guard let keyRange = Range(match.range(at: 1), in: raw) else { continue }
+            let key = raw[keyRange].lowercased()
+            let valueRange = (2...4).compactMap { Range(match.range(at: $0), in: raw) }.first
+            if let valueRange {
+                let rawValue = String(raw[valueRange])
+                result[key] = (try? Parser.unescapeEntities(rawValue, true)) ?? rawValue
+            }
+        }
+        return result
+    }
+
+    private static func makeCommentBadgeSVG(count: String) -> String {
+        let escaped = count
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let bodyWidth = max(34, 16 + count.count * 12)
+        let width = bodyWidth + 12
+        let right = width - 2
+        let innerRight = right - 9
+        let textX = (10 + right) / 2
+        let bubblePath = "M 19 2 L \(innerRight) 2 Q \(right) 2 \(right) 11 L \(right) 25 Q \(right) 34 \(innerRight) 34 L 19 34 Q 10 34 10 25 L 10 23 L 3 18 L 10 13 L 10 11 Q 10 2 19 2 Z"
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\(width)\" height=\"36\" viewBox=\"0 0 \(width) 36\"><path d=\"\(bubblePath)\" fill=\"rgba(142,142,147,0.12)\" stroke=\"#8E8E93\" stroke-opacity=\"0.72\" stroke-width=\"2.2\"/><text x=\"\(textX)\" y=\"18\" font-size=\"19\" font-weight=\"600\" fill=\"#8E8E93\" text-anchor=\"middle\" dominant-baseline=\"central\">\(escaped)</text></svg>"
     }
 }
 

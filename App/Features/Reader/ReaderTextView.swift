@@ -39,6 +39,7 @@ struct ReaderTextPage {
 
 private final class ReaderLayoutTextView: UITextView {
     var onLayout: ((UITextView) -> Void)?
+    var onCopied: ((String) -> Void)?
     private var reportedSize = CGSize.zero
     private var reportedContentSize = CGSize.zero
 
@@ -49,6 +50,24 @@ private final class ReaderLayoutTextView: UITextView {
         reportedSize = bounds.size
         reportedContentSize = contentSize
         onLayout?(self)
+    }
+
+    override func copy(_ sender: Any?) {
+        let range = selectedRange
+        guard range.length > 0, NSMaxRange(range) <= textStorage.length else {
+            super.copy(sender)
+            return
+        }
+        let raw = (textStorage.string as NSString).substring(with: range)
+        let cleaned = Self.cleanCopiedText(raw)
+        UIPasteboard.general.string = cleaned
+        onCopied?(cleaned)
+    }
+
+    static func cleanCopiedText(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\u{FFFC}", with: "")
+            .replacingOccurrences(of: "\u{2009}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -111,6 +130,12 @@ struct ReaderTextView: UIViewRepresentable {
     var chapterGeneration = 0
     var pageTurnRequest: ReaderPageTurnRequest? = nil
     var onTapInteractiveImage: ((ChapterImageDescriptor) -> Void)? = nil
+    var imageBaseURL: URL? = nil
+    var defaultImageStyle: String? = nil
+    var imageSource: BookSource? = nil
+    var imageBook: Book? = nil
+    var imageChapter: BookChapter? = nil
+    var onCopyText: ((String) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -129,6 +154,13 @@ struct ReaderTextView: UIViewRepresentable {
             coordinator.reapplySettlingPageIfNeeded(in: view, clearAfter: true)
             coordinator.reportPage(in: view)
             coordinator.reportPageRanges(in: view)
+        }
+        view.onCopied = { [weak coordinator = context.coordinator] text in
+            guard let coordinator else { return }
+            coordinator.parent.onCopyText?(text)
+            if let textView = coordinator.activeTextView {
+                coordinator.exitSelectionMode(in: textView)
+            }
         }
         view.accessibilityIdentifier = "reader.text"
         let effectivePageAnimation = isEInkMode ? 4 : pageAnimation
@@ -158,29 +190,37 @@ struct ReaderTextView: UIViewRepresentable {
             if let request = pageTurnRequest {
                 context.coordinator.lastPageTurnRequestID = request.id
             }
+            if context.coordinator.isSelectingText {
+                context.coordinator.exitSelectionMode(in: view)
+            }
             if !wasHoldingPage { context.coordinator.holdDisplayedPage() }
             return
         }
         let chapterChanged = context.coordinator.appliedChapterGeneration != chapterGeneration
+        if chapterChanged, context.coordinator.isSelectingText {
+            context.coordinator.exitSelectionMode(in: view)
+        }
         let viewportSizeChanged = view.bounds.size != .zero
             && context.coordinator.lastViewportSize != view.bounds.size
         if viewportSizeChanged {
             context.coordinator.lastViewportSize = view.bounds.size
         }
         let effectivePageAnimation = isEInkMode ? 4 : pageAnimation
-        view.isSelectable = false
+        let selecting = context.coordinator.isSelectingText
         view.alwaysBounceVertical = effectivePageAnimation == 3
         view.isScrollEnabled = true
-        view.panGestureRecognizer.isEnabled = effectivePageAnimation == 3
+        view.panGestureRecognizer.isEnabled = effectivePageAnimation == 3 && !selecting
         view.showsVerticalScrollIndicator = false
         view.isPagingEnabled = false
         view.decelerationRate = effectivePageAnimation == 3 ? .normal : .fast
         context.coordinator.updateInteractionMode(on: view, isScrollMode: effectivePageAnimation == 3)
         view.backgroundColor = backgroundColor
         view.isOpaque = backgroundColor != .clear
-        view.isSelectable = false
-        view.selectedRange = NSRange(location: 0, length: 0)
-        view.resignFirstResponder()
+        if !selecting {
+            view.isSelectable = false
+            view.selectedRange = NSRange(location: 0, length: 0)
+            view.resignFirstResponder()
+        }
         view.textContainerInset = .init(
             top: CGFloat(paddingTop + headerInset),
             left: CGFloat(paddingLeft),
@@ -195,11 +235,17 @@ struct ReaderTextView: UIViewRepresentable {
         let displaysTitle = titleMode != 2 || isVolume
         let titlePrefix = displaysTitle && !title.isEmpty ? title + "\n" : ""
         let availableWidth = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        let availableHeight = view.bounds.height > 0 ? view.bounds.height : UIScreen.main.bounds.height * 0.78
         let contentWidth = max(availableWidth - CGFloat(paddingLeft + paddingRight) - 8, 120)
+        let maxImageHeight: CGFloat? = effectivePageAnimation == 3
+            ? nil
+            : max(availableHeight - CGFloat(paddingTop + paddingBottom + headerInset + footerInset), 160)
         let hasInlineImages = ReaderAttributedContentBuilder.containsImageMarkup(text)
             || (showsPrevious && ReaderAttributedContentBuilder.containsImageMarkup(previousText))
             || (showsContinuation && ReaderAttributedContentBuilder.containsImageMarkup(continuationText))
-        let imageWidthKey = hasInlineImages ? "|imgW:\(Int(contentWidth.rounded()))" : ""
+        let imageWidthKey = hasInlineImages
+            ? "|imgW:\(Int(contentWidth.rounded()))|imgH:\(maxImageHeight.map { Int($0.rounded()) } ?? 0)|imgS:\(defaultImageStyle ?? "")"
+            : ""
         let styleKey = "\(contentKey)|\(adjacentContentKey)|\(title)|\(isVolume)|\(fontSize)|\(fontPath)|\(fontRevision)|\(letterSpacing)|\(lineSpacing)|\(paragraphSpacing)|\(paragraphIndent)|\(paddingLeft)|\(paddingRight)|\(paddingTop)|\(paddingBottom)|\(headerInset)|\(footerInset)|\(fontWeight)|\(titleMode)|\(titleSize)|\(titleTopSpacing)|\(titleBottomSpacing)|\(underlineMode)|\(isSelectable)|\(fullJustify)|\(effectivePageAnimation)|\(foregroundColor.hash)\(imageWidthKey)"
         if chapterChanged || context.coordinator.styleKey != styleKey {
             if context.coordinator.shouldDeferRender(in: view) {
@@ -238,7 +284,10 @@ struct ReaderTextView: UIViewRepresentable {
                     rendered.append(ReaderAttributedContentBuilder.build(
                         body: previousText, bodyAttributes: bodyAttributes,
                         contentWidth: contentWidth, fontSize: CGFloat(fontSize),
-                        displayScale: displayScale, foregroundColor: foregroundColor
+                        displayScale: displayScale, foregroundColor: foregroundColor,
+                        baseURL: imageBaseURL, maxImageHeight: maxImageHeight,
+                        defaultImageStyle: defaultImageStyle, source: imageSource,
+                        book: imageBook, chapter: imageChapter
                     ))
                 }
                 context.coordinator.previousBodyEnd = rendered.length
@@ -252,7 +301,10 @@ struct ReaderTextView: UIViewRepresentable {
             rendered.append(ReaderAttributedContentBuilder.build(
                 body: text, bodyAttributes: bodyAttributes,
                 contentWidth: contentWidth, fontSize: CGFloat(fontSize),
-                displayScale: displayScale, foregroundColor: foregroundColor
+                displayScale: displayScale, foregroundColor: foregroundColor,
+                baseURL: imageBaseURL, maxImageHeight: maxImageHeight,
+                defaultImageStyle: defaultImageStyle, source: imageSource,
+                book: imageBook, chapter: imageChapter
             ))
             context.coordinator.currentBodyEnd = rendered.length
             if showsContinuation {
@@ -267,7 +319,10 @@ struct ReaderTextView: UIViewRepresentable {
                     rendered.append(ReaderAttributedContentBuilder.build(
                         body: continuationText, bodyAttributes: bodyAttributes,
                         contentWidth: contentWidth, fontSize: CGFloat(fontSize),
-                        displayScale: displayScale, foregroundColor: foregroundColor
+                        displayScale: displayScale, foregroundColor: foregroundColor,
+                        baseURL: imageBaseURL, maxImageHeight: maxImageHeight,
+                        defaultImageStyle: defaultImageStyle, source: imageSource,
+                        book: imageBook, chapter: imageChapter
                     ))
                 }
             }
@@ -391,7 +446,13 @@ struct ReaderTextView: UIViewRepresentable {
         private weak var nextSwipe: UISwipeGestureRecognizer?
         private weak var previousSwipe: UISwipeGestureRecognizer?
         private weak var readerTap: UITapGestureRecognizer?
+        private weak var readerLongPress: UILongPressGestureRecognizer?
         private weak var loadingFooter: UIView?
+        private weak var selectionActionBar: UIView?
+        private(set) var isSelectingText = false
+        private var selectionLockedOffsetY: CGFloat?
+        private var isUpdatingSelectionProgrammatically = false
+        var activeTextView: UITextView? { textView }
         private var didRequestLoadingCancellation = false
         private var cachedPages: [ReaderTextPage] = []
         private var paginationKey = ""
@@ -415,6 +476,11 @@ struct ReaderTextView: UIViewRepresentable {
             tap.delegate = self
             view.addGestureRecognizer(tap)
             readerTap = tap
+            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
+            longPress.minimumPressDuration = 0.42
+            longPress.delegate = self
+            view.addGestureRecognizer(longPress)
+            readerLongPress = longPress
             let next = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
             next.direction = .left
             view.addGestureRecognizer(next)
@@ -425,20 +491,33 @@ struct ReaderTextView: UIViewRepresentable {
             previousSwipe = previous
         }
 
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if let bar = selectionActionBar, let touched = touch.view, touched.isDescendant(of: bar) {
+                return false
+            }
+            if gestureRecognizer === readerLongPress, isSelectingText {
+                return false
+            }
+            return true
+        }
+
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            gestureRecognizer === readerTap || otherGestureRecognizer === readerTap
+            if isSelectingText {
+                return gestureRecognizer === readerTap || otherGestureRecognizer === readerTap
+            }
+            return gestureRecognizer === readerTap || otherGestureRecognizer === readerTap
         }
 
         func updateInteractionMode(on view: UITextView, isScrollMode: Bool) {
             // The scroll reader owns the vertical pan gesture. Horizontal
             // swipe recognizers must be disabled there or UIKit can cancel the
             // pan before the user reaches the end of a long chapter.
-            nextSwipe?.isEnabled = !isScrollMode
-            previousSwipe?.isEnabled = !isScrollMode
-            view.panGestureRecognizer.isEnabled = isScrollMode
+            nextSwipe?.isEnabled = !isScrollMode && !isSelectingText
+            previousSwipe?.isEnabled = !isScrollMode && !isSelectingText
+            view.panGestureRecognizer.isEnabled = isScrollMode && !isSelectingText
             view.alwaysBounceVertical = isScrollMode
             view.isPagingEnabled = false
             view.showsVerticalScrollIndicator = false
@@ -680,7 +759,10 @@ struct ReaderTextView: UIViewRepresentable {
             }
             // The last page also starts at a complete line, even when it
             // contains less than a screen of text. Keep this after relayouts.
-            let bottom = max(0, (cachedPages.last?.offset ?? 0) + view.bounds.height - view.contentSize.height)
+            let measuredHeight = view.layoutManager.usedRect(for: view.textContainer).maxY
+                + view.textContainerInset.top + view.textContainerInset.bottom
+            let effectiveContentHeight = max(view.contentSize.height, measuredHeight)
+            let bottom = max(0, (cachedPages.last?.offset ?? 0) + view.bounds.height - effectiveContentHeight)
             if abs(view.contentInset.bottom - bottom) > 0.01 { view.contentInset.bottom = bottom }
             return cachedPages
         }
@@ -737,6 +819,11 @@ struct ReaderTextView: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if isSelectingText, !isScrollMode, let lockedY = selectionLockedOffsetY,
+               abs(scrollView.contentOffset.y - lockedY) > 0.5 {
+                scrollView.setContentOffset(CGPoint(x: 0, y: lockedY), animated: false)
+                return
+            }
             guard !parent.holdsDisplayedPage, !isRenderingAutoPage, !isApplyingContent, pendingPagePosition == nil else { return }
             guard let view = scrollView as? UITextView, !view.text.isEmpty else { return }
             if parent.isLoadingNextChapter, !didRequestLoadingCancellation {
@@ -949,6 +1036,12 @@ struct ReaderTextView: UIViewRepresentable {
         @objc private func tapped(_ gesture: UITapGestureRecognizer) {
             guard let view = textView, gesture.state == .ended else { return }
             let point = gesture.location(in: view)
+            if isSelectingText {
+                if !isPointInsideSelection(point, in: view) {
+                    exitSelectionMode(in: view)
+                }
+                return
+            }
             if let descriptor = interactiveImage(at: point, in: view),
                let onTapImage = parent.onTapInteractiveImage {
                 onTapImage(descriptor)
@@ -992,15 +1085,315 @@ struct ReaderTextView: UIViewRepresentable {
                 fractionOfDistanceThroughGlyph: &fraction
             )
             guard glyphIndex < manager.numberOfGlyphs else { return nil }
-            let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: view.textContainer)
-            guard rect.insetBy(dx: -8, dy: -8).contains(containerPoint) else { return nil }
             let charIndex = manager.characterIndexForGlyph(at: glyphIndex)
             guard charIndex < view.textStorage.length,
                   let descriptor = view.textStorage.attribute(.legadoInteractiveImage, at: charIndex, effectiveRange: nil) as? ChapterImageDescriptor,
                   descriptor.clickJS != nil else {
                 return nil
             }
+            // In paged mode, ignore glyphs belonging to off-page content hidden by pageMask.
+            if !isScrollMode {
+                let allPages = pages(in: view)
+                if !allPages.isEmpty {
+                    let current = allPages[pageIndex(in: view, pages: allPages)]
+                    guard NSLocationInRange(charIndex, current.characterRange) else { return nil }
+                }
+            }
+            let hitRect: CGRect
+            let isCompactInline: Bool
+            if let attachment = view.textStorage.attribute(.attachment, at: charIndex, effectiveRange: nil) as? NSTextAttachment {
+                let lineRect = manager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+                let glyphLocation = manager.location(forGlyphAt: glyphIndex)
+                let size = attachment.bounds.size
+                let originX = lineRect.minX + glyphLocation.x
+                let originY = lineRect.minY + max(0, (lineRect.height - size.height) / 2)
+                hitRect = CGRect(x: originX, y: originY, width: size.width, height: size.height)
+                isCompactInline = size.width < 72 && size.height < 48
+            } else {
+                hitRect = manager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: view.textContainer)
+                isCompactInline = false
+            }
+            let expanded = isCompactInline ? hitRect.insetBy(dx: -12, dy: -10) : hitRect.insetBy(dx: -4, dy: -4)
+            guard expanded.contains(containerPoint) else { return nil }
             return descriptor
+        }
+
+        // MARK: - Long-Press Text Selection & Copy
+
+        @objc private func longPressed(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, let view = textView, !parent.holdsDisplayedPage else { return }
+            let point = gesture.location(in: view)
+            guard let targetRange = selectableRange(at: point, in: view), targetRange.length > 0 else { return }
+            enterSelectionMode(range: targetRange, in: view)
+        }
+
+        private func selectableRange(at point: CGPoint, in view: UITextView) -> NSRange? {
+            let manager = view.layoutManager
+            guard manager.numberOfGlyphs > 0, view.textStorage.length > 0 else { return nil }
+            let containerPoint = CGPoint(
+                x: point.x - view.textContainerInset.left,
+                y: point.y - view.textContainerInset.top
+            )
+            var fraction: CGFloat = 0
+            let glyphIndex = manager.glyphIndex(
+                for: containerPoint,
+                in: view.textContainer,
+                fractionOfDistanceThroughGlyph: &fraction
+            )
+            guard glyphIndex < manager.numberOfGlyphs else { return nil }
+            let charIndex = manager.characterIndexForGlyph(at: glyphIndex)
+            guard charIndex < view.textStorage.length else { return nil }
+            // Do not start text selection on an interactive/inline image attachment itself.
+            if view.textStorage.attribute(.attachment, at: charIndex, effectiveRange: nil) != nil {
+                return nil
+            }
+            let pageLimit: NSRange
+            if !isScrollMode {
+                let allPages = pages(in: view)
+                guard !allPages.isEmpty else { return nil }
+                let current = allPages[pageIndex(in: view, pages: allPages)]
+                guard NSLocationInRange(charIndex, current.characterRange) else { return nil }
+                pageLimit = current.characterRange
+            } else {
+                pageLimit = NSRange(location: 0, length: view.textStorage.length)
+            }
+            let nsString = view.textStorage.string as NSString
+            let paragraphRange = nsString.paragraphRange(for: NSRange(location: charIndex, length: 1))
+            let clippedParagraph = NSIntersectionRange(paragraphRange, pageLimit)
+            guard clippedParagraph.length > 0 else { return nil }
+
+            // Select the sentence/clause containing the long-pressed character (matching Android Legado's word/sentence select).
+            let delimiters = CharacterSet(charactersIn: "。！？；…!?\n\r\u{FFFC}")
+            var start = charIndex
+            while start > clippedParagraph.location {
+                let prev = nsString.character(at: start - 1)
+                if let scalar = UnicodeScalar(prev), delimiters.contains(scalar) { break }
+                start -= 1
+            }
+            var end = charIndex + 1
+            let maxEnd = NSMaxRange(clippedParagraph)
+            while end < maxEnd {
+                let ch = nsString.character(at: end)
+                if let scalar = UnicodeScalar(ch), delimiters.contains(scalar) {
+                    if ch != 0x0A && ch != 0x0D && ch != 0xFFFC { end += 1 }
+                    break
+                }
+                end += 1
+            }
+            let rawRange = NSRange(location: start, length: max(end - start, 1))
+            return trimmedSelectableRange(rawRange, in: nsString)
+        }
+
+        private func trimmedSelectableRange(_ range: NSRange, in nsString: NSString) -> NSRange? {
+            var start = range.location
+            var end = NSMaxRange(range)
+            let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}\u{2009}"))
+            while start < end, let scalar = UnicodeScalar(nsString.character(at: start)), trimSet.contains(scalar) {
+                start += 1
+            }
+            while end > start, let scalar = UnicodeScalar(nsString.character(at: end - 1)), trimSet.contains(scalar) {
+                end -= 1
+            }
+            guard end > start else { return nil }
+            return NSRange(location: start, length: end - start)
+        }
+
+        private func enterSelectionMode(range: NSRange, in view: UITextView) {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            isSelectingText = true
+            selectionLockedOffsetY = view.contentOffset.y
+            updateInteractionMode(on: view, isScrollMode: isScrollMode)
+            isUpdatingSelectionProgrammatically = true
+            view.isSelectable = true
+            view.becomeFirstResponder()
+            view.selectedRange = range
+            isUpdatingSelectionProgrammatically = false
+            showSelectionActionBar(for: range, in: view)
+        }
+
+        func exitSelectionMode(in view: UITextView) {
+            guard isSelectingText || selectionActionBar != nil else { return }
+            isSelectingText = false
+            selectionLockedOffsetY = nil
+            selectionActionBar?.removeFromSuperview()
+            selectionActionBar = nil
+            isUpdatingSelectionProgrammatically = true
+            view.selectedRange = NSRange(location: 0, length: 0)
+            view.resignFirstResponder()
+            view.isSelectable = false
+            isUpdatingSelectionProgrammatically = false
+            updateInteractionMode(on: view, isScrollMode: isScrollMode)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard isSelectingText, !isUpdatingSelectionProgrammatically else { return }
+            let range = textView.selectedRange
+            if range.length == 0 {
+                exitSelectionMode(in: textView)
+                return
+            }
+            showSelectionActionBar(for: range, in: textView)
+        }
+
+        private func isPointInsideSelection(_ point: CGPoint, in view: UITextView) -> Bool {
+            guard let textRange = view.selectedTextRange else { return false }
+            let rects = view.selectionRects(for: textRange)
+            return rects.contains { $0.rect.insetBy(dx: -16, dy: -16).contains(point) }
+        }
+
+        private func showSelectionActionBar(for range: NSRange, in view: UITextView) {
+            let bar: UIView
+            if let existing = selectionActionBar {
+                bar = existing
+            } else {
+                let container = UIView()
+                container.layer.cornerRadius = 20
+                container.layer.shadowColor = UIColor.black.cgColor
+                container.layer.shadowOpacity = 0.22
+                container.layer.shadowRadius = 10
+                container.layer.shadowOffset = CGSize(width: 0, height: 4)
+
+                let stack = UIStackView()
+                stack.axis = .horizontal
+                stack.spacing = 4
+                stack.alignment = .center
+                stack.layoutMargins = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+                stack.isLayoutMarginsRelativeArrangement = true
+                stack.translatesAutoresizingMaskIntoConstraints = false
+
+                let copyBtn = makeSelectionActionButton(title: "复制", action: #selector(copySelectedTextAction))
+                let paraBtn = makeSelectionActionButton(title: "复制本段", action: #selector(copyParagraphTextAction))
+                let cancelBtn = makeSelectionActionButton(title: "取消", action: #selector(cancelSelectionAction))
+                stack.addArrangedSubview(copyBtn)
+                stack.addArrangedSubview(makeSelectionDivider())
+                stack.addArrangedSubview(paraBtn)
+                stack.addArrangedSubview(makeSelectionDivider())
+                stack.addArrangedSubview(cancelBtn)
+
+                container.addSubview(stack)
+                NSLayoutConstraint.activate([
+                    stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                    stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                    stack.topAnchor.constraint(equalTo: container.topAnchor),
+                    stack.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+                ])
+                view.addSubview(container)
+                selectionActionBar = container
+                bar = container
+            }
+
+            let isDarkBackground: Bool = {
+                var white: CGFloat = 1
+                parent.backgroundColor.getWhite(&white, alpha: nil)
+                return white < 0.4
+            }()
+            bar.backgroundColor = isDarkBackground
+                ? UIColor(white: 0.22, alpha: 0.96)
+                : UIColor(white: 0.14, alpha: 0.94)
+
+            let barSize = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            let barWidth = max(barSize.width, 196)
+            let barHeight = max(barSize.height, 40)
+
+            let selectionRect: CGRect
+            if let startPos = view.position(from: view.beginningOfDocument, offset: range.location),
+               let endPos = view.position(from: startPos, offset: range.length),
+               let textRange = view.textRange(from: startPos, to: endPos) {
+                let rects = view.selectionRects(for: textRange).map(\.rect).filter { $0.width > 0 || $0.height > 0 }
+                selectionRect = rects.reduce(CGRect.null) { $0.union($1) }
+            } else {
+                selectionRect = .null
+            }
+
+            let minVisibleY = view.bounds.minY + view.textContainerInset.top + 6
+            let maxVisibleY: CGFloat
+            if !isScrollMode {
+                let allPages = pages(in: view)
+                let pageH = allPages.isEmpty ? readingViewportHeight(for: view) : min(allPages[pageIndex(in: view, pages: allPages)].height, readingViewportHeight(for: view))
+                maxVisibleY = view.bounds.minY + view.textContainerInset.top + pageH - barHeight - 6
+            } else {
+                maxVisibleY = view.bounds.maxY - barHeight - 12
+            }
+
+            let targetX: CGFloat
+            let targetY: CGFloat
+            if !selectionRect.isNull {
+                targetX = min(max(selectionRect.midX - barWidth / 2, 12), max(12, view.bounds.width - barWidth - 12))
+                let aboveY = selectionRect.minY - barHeight - 12
+                let belowY = selectionRect.maxY + 12
+                if aboveY >= minVisibleY {
+                    targetY = min(aboveY, max(minVisibleY, maxVisibleY))
+                } else if belowY <= maxVisibleY {
+                    targetY = max(belowY, minVisibleY)
+                } else {
+                    targetY = minVisibleY
+                }
+            } else {
+                targetX = (view.bounds.width - barWidth) / 2
+                targetY = minVisibleY
+            }
+            bar.frame = CGRect(x: targetX, y: targetY, width: barWidth, height: barHeight)
+            view.bringSubviewToFront(bar)
+        }
+
+        private func makeSelectionActionButton(title: String, action: Selector) -> UIButton {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.setTitleColor(.white, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+            button.addTarget(self, action: action, for: .touchUpInside)
+            return button
+        }
+
+        private func makeSelectionDivider() -> UIView {
+            let divider = UIView()
+            divider.backgroundColor = UIColor.white.withAlphaComponent(0.24)
+            divider.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                divider.widthAnchor.constraint(equalToConstant: 0.5),
+                divider.heightAnchor.constraint(equalToConstant: 16)
+            ])
+            return divider
+        }
+
+        @objc private func copySelectedTextAction() {
+            guard let view = textView else { return }
+            let range = view.selectedRange
+            guard range.length > 0, NSMaxRange(range) <= view.textStorage.length else {
+                exitSelectionMode(in: view)
+                return
+            }
+            let raw = (view.textStorage.string as NSString).substring(with: range)
+            let cleaned = ReaderLayoutTextView.cleanCopiedText(raw)
+            if !cleaned.isEmpty {
+                UIPasteboard.general.string = cleaned
+                parent.onCopyText?(cleaned)
+            }
+            exitSelectionMode(in: view)
+        }
+
+        @objc private func copyParagraphTextAction() {
+            guard let view = textView else { return }
+            let range = view.selectedRange
+            guard range.location < view.textStorage.length else {
+                exitSelectionMode(in: view)
+                return
+            }
+            let nsString = view.textStorage.string as NSString
+            let paraRange = nsString.paragraphRange(for: NSRange(location: range.location, length: max(range.length, 1)))
+            let raw = nsString.substring(with: paraRange)
+            let cleaned = ReaderLayoutTextView.cleanCopiedText(raw)
+            if !cleaned.isEmpty {
+                UIPasteboard.general.string = cleaned
+                parent.onCopyText?(cleaned)
+            }
+            exitSelectionMode(in: view)
+        }
+
+        @objc private func cancelSelectionAction() {
+            guard let view = textView else { return }
+            exitSelectionMode(in: view)
         }
 
         @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
@@ -1012,12 +1405,14 @@ struct ReaderTextView: UIViewRepresentable {
             settlingPagePosition = nil
             if isAutoReading { resetAutoReadForPageChange() }
             let (minimum, maximum) = scrollLimits(for: view)
+            let allPages = isScrollMode ? [] : pages(in: view)
+            let currentIdx = isScrollMode ? 0 : pageIndex(in: view, pages: allPages)
             let target = nextPageOffset(in: view, direction: direction)
-            if direction < 0, view.contentOffset.y <= minimum + 0.5 {
+            if direction < 0, ((!isScrollMode && (allPages.isEmpty || currentIdx <= 0)) || view.contentOffset.y <= minimum + 0.5) {
                 parent.onReachedStart(contentCharacter(at: view.contentOffset, in: view))
                 return
             }
-            if direction > 0, view.contentOffset.y >= maximum - 0.5 {
+            if direction > 0, ((!isScrollMode && (allPages.isEmpty || currentIdx >= allPages.count - 1)) || view.contentOffset.y >= maximum - 0.5) {
                 parent.onReachedEnd(contentCharacter(at: view.contentOffset, in: view))
                 return
             }

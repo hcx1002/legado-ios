@@ -63,6 +63,9 @@ struct ReaderView: View {
     @State private var isWaitingForPreviousChapter = false
     @State private var runningInteractiveImageJS = false
     @State private var interactiveImageError: String?
+    @State private var copyTextTarget: ReaderCopyTextTarget?
+    @State private var copyToastMessage: String?
+    @State private var copyToastTask: Task<Void, Never>?
     @State private var isExecutingPayAction = false
     @State private var payActionMessage: String?
     @State private var httpTTSEngines: [HttpTTS] = []
@@ -362,6 +365,20 @@ struct ReaderView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay(alignment: .bottom) {
+            if let message = copyToastMessage, !showsReaderMenu {
+                Text(message)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .padding(.bottom, 56)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: copyToastMessage)
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .bookmarks: bookmarksSheet
@@ -395,6 +412,11 @@ struct ReaderView: View {
         }
         .sheet(item: $illustrationChapter) { chapter in
             EPUBIllustrationsView(book: book, chapter: chapter)
+        }
+        .sheet(item: $copyTextTarget) { target in
+            ReaderTextCopySheet(target: target) { _ in
+                showCopyToast("已复制到剪贴板")
+            }
         }
         .alert("评论加载提示", isPresented: Binding(
             get: { interactiveImageError != nil },
@@ -647,6 +669,7 @@ struct ReaderView: View {
     private var readerRecoveryActions: some View {
         HStack(spacing: 16) {
             Button {
+                ReaderInlineImageCache.shared.resetFailures()
                 Task {
                     if pageAnimation == 3, model.scrollChapters.contains(where: { $0.id == model.currentIndex }) {
                         await model.retryContinuousChapter(index: model.currentIndex, rules: model.usesReplaceRules ? replaceRules.rules : [])
@@ -770,7 +793,8 @@ struct ReaderView: View {
                                 readerPageRanges = model.imageBlocks.compactMap { block in
                                     if case .image = block.content { return block.range }; return nil
                                 }
-                            }, onTap: { showsReaderMenu.toggle() })
+                            }, onTap: { showsReaderMenu.toggle() },
+                            onTapInteractiveImage: handleInteractiveImageTap)
                     } else {
                         ReaderComicPagedView(
                             blocks: model.imageBlocks,
@@ -791,7 +815,8 @@ struct ReaderView: View {
                             },
                             onTap: { showsReaderMenu.toggle() },
                             onNextChapter: { if model.canGoNext { moveChapter(1) } },
-                            onPreviousChapter: { if model.canGoPrevious { moveChapter(-1) } }
+                            onPreviousChapter: { if model.canGoPrevious { moveChapter(-1) } },
+                            onTapInteractiveImage: handleInteractiveImageTap
                         )
                     }
                     if comicDimLevel > 0.01 {
@@ -852,7 +877,11 @@ struct ReaderView: View {
                     if readerPosition != resolved { readerPosition = resolved }
                 },
                 onRetainChapters: { model.retainContinuousChapters($0) },
-                onOpenComments: openChapterComments
+                onOpenComments: openChapterComments,
+                onLongPressText: { text in
+                    showsReaderMenu = false
+                    copyTextTarget = ReaderCopyTextTarget(text: text)
+                }
             )
         } else {
             readerTextConfiguration
@@ -966,8 +995,26 @@ struct ReaderView: View {
             holdsDisplayedPage: waitingForChapter,
             chapterGeneration: model.displayedChapterGeneration,
             pageTurnRequest: volumePageTurnRequest,
-            onTapInteractiveImage: handleInteractiveImageTap
+            onTapInteractiveImage: handleInteractiveImageTap,
+            imageBaseURL: model.chapterBaseURL,
+            defaultImageStyle: model.effectiveImageStyle,
+            imageSource: model.activeSource,
+            imageBook: model.book,
+            imageChapter: model.currentChapter,
+            onCopyText: { _ in showCopyToast("已复制到剪贴板") }
         )
+    }
+
+    private func showCopyToast(_ message: String) {
+        copyToastTask?.cancel()
+        copyToastMessage = message
+        copyToastTask = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                copyToastMessage = nil
+            }
+        }
     }
 
     @ViewBuilder private var readerMenuDismissOverlay: some View {

@@ -12,6 +12,7 @@ struct ReaderScrollView: UIViewRepresentable {
     let onPositionChanged: (Int, Int) -> Void
     let onRetainChapters: (Set<Int>) -> Void
     let onOpenComments: (Int) -> Void
+    var onLongPressText: ((String) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -77,6 +78,10 @@ struct ReaderScrollView: UIViewRepresentable {
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
             tap.delegate = self
             collection.addGestureRecognizer(tap)
+            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
+            longPress.minimumPressDuration = 0.45
+            longPress.delegate = self
+            collection.addGestureRecognizer(longPress)
             collection.viewportChanged = { [weak self, weak collection] in
                 guard let self, let collection else { return }
                 self.update(collection)
@@ -424,15 +429,61 @@ struct ReaderScrollView: UIViewRepresentable {
                 fractionOfDistanceThroughGlyph: &fraction
             )
             guard glyphIndex < manager.numberOfGlyphs else { return nil }
-            let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: layout.container)
-            guard rect.insetBy(dx: -8, dy: -8).contains(containerPoint) else { return nil }
             let charIndex = manager.characterIndexForGlyph(at: glyphIndex)
             guard charIndex < layout.storage.length,
                   let descriptor = layout.storage.attribute(.legadoInteractiveImage, at: charIndex, effectiveRange: nil) as? ChapterImageDescriptor,
                   descriptor.clickJS != nil else {
                 return nil
             }
+            let hitRect: CGRect
+            let isCompactInline: Bool
+            if let attachment = layout.storage.attribute(.attachment, at: charIndex, effectiveRange: nil) as? NSTextAttachment {
+                let lineRect = manager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+                let glyphLocation = manager.location(forGlyphAt: glyphIndex)
+                let size = attachment.bounds.size
+                let originX = lineRect.minX + glyphLocation.x
+                let originY = lineRect.minY + max(0, (lineRect.height - size.height) / 2)
+                hitRect = CGRect(x: originX, y: originY, width: size.width, height: size.height)
+                isCompactInline = size.width < 72 && size.height < 48
+            } else {
+                hitRect = manager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: layout.container)
+                isCompactInline = false
+            }
+            let expanded = isCompactInline ? hitRect.insetBy(dx: -12, dy: -10) : hitRect.insetBy(dx: -4, dy: -4)
+            guard expanded.contains(containerPoint) else { return nil }
             return descriptor
+        }
+
+        @objc private func longPressed(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, let view, !view.isDragging, !view.isDecelerating,
+                  let onLongPressText = parent.onLongPressText,
+                  let layout = view.collectionViewLayout as? ReaderContinuousLayout else { return }
+            let point = gesture.location(in: view)
+            guard let row = layout.row(at: point.y),
+                  blocks.indices.contains(row),
+                  layout.frames.indices.contains(row) else { return }
+            let block = blocks[row]
+            let chapterLayout = block.chapter
+            let manager = chapterLayout.manager
+            guard manager.numberOfGlyphs > 0, chapterLayout.storage.length > 0 else { return }
+            let containerPoint = CGPoint(
+                x: point.x - chapterLayout.left,
+                y: (point.y - layout.frames[row].minY) + block.top
+            )
+            var fraction: CGFloat = 0
+            let glyphIndex = manager.glyphIndex(for: containerPoint, in: chapterLayout.container, fractionOfDistanceThroughGlyph: &fraction)
+            guard glyphIndex < manager.numberOfGlyphs else { return }
+            let charIndex = manager.characterIndexForGlyph(at: glyphIndex)
+            guard charIndex < chapterLayout.storage.length else { return }
+            let nsString = chapterLayout.storage.string as NSString
+            let paraRange = nsString.paragraphRange(for: NSRange(location: charIndex, length: 1))
+            let cleaned = nsString.substring(with: paraRange)
+                .replacingOccurrences(of: "\u{FFFC}", with: "")
+                .replacingOccurrences(of: "\u{2009}", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onLongPressText(cleaned)
         }
 
         @objc private func step(_ link: CADisplayLink) {
@@ -572,7 +623,13 @@ final class ReaderScrollChapterLayout {
             bodyAttributes: typography.bodyAttributes,
             contentWidth: textWidth,
             fontSize: CGFloat(configuration.fontSize),
-            foregroundColor: configuration.foregroundColor
+            foregroundColor: configuration.foregroundColor,
+            baseURL: configuration.imageBaseURL,
+            maxImageHeight: nil,
+            defaultImageStyle: configuration.defaultImageStyle,
+            source: configuration.imageSource,
+            book: configuration.imageBook,
+            chapter: configuration.imageChapter
         ))
         storage = NSTextStorage(attributedString: attributed)
         storage.addLayoutManager(manager)

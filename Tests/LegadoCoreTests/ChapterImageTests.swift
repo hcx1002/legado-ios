@@ -177,4 +177,89 @@ struct ChapterImageTests {
         #expect(decoded.mimeType == "image/svg+xml")
         #expect(String(data: decoded.data, encoding: .utf8) == svg)
     }
+
+    @Test func backslashEscapedAndEntityJSONOptionsDoNotSwallowChapterBody() throws {
+        let html = """
+        <p>第一段正文。<img src="data:image/svg+xml;base64,PHN2Zy8+,{\\"click\\":\\"showCmt(1)\\",\\"style\\":\\"TEXT\\"}"></p>
+        <p>第二段正文完整保留。</p>
+        <p>第三段正文也必须完整保留。</p>
+        <img src="https://comic.invalid/end.png,{\\"click\\":\\"showEnd({id:9})\\",\\"style\\":\\"FULL\\",\\"width\\":\\"80%\\"}">
+        """
+        let formatted = ChapterHTMLFormatter().format(html, baseURL: base)
+        #expect(formatted.contains("第一段正文。"))
+        #expect(formatted.contains("第二段正文完整保留。"))
+        #expect(formatted.contains("第三段正文也必须完整保留。"))
+        // Inline TEXT image stays attached to its paragraph instead of being split onto its own paragraph.
+        let firstLine = try #require(formatted.components(separatedBy: .newlines).first)
+        #expect(firstLine.hasPrefix("第一段正文。<img "))
+
+        let tags = ChapterImageParser().imageTags(in: formatted, baseURL: base)
+        #expect(tags.count == 2)
+        #expect(tags[0].descriptor.style == "TEXT")
+        #expect(tags[0].descriptor.clickJS == "showCmt(1)")
+        #expect(tags[1].descriptor.style == "FULL")
+        #expect(tags[1].descriptor.width == "80%")
+        #expect(tags[1].descriptor.clickJS == "showEnd({id:9})")
+    }
+
+    @Test func htmlEntityOptionsWithBracesInClickJSKeepAllParagraphsAndImages() throws {
+        let content = """
+        第一段正文。
+        <img src="https://comic.invalid/mid.png,{&quot;click&quot;:&quot;open({a:1})&quot;,&quot;style&quot;:&quot;DEFAULT&quot;}">
+        中间正文段落。
+        <img src="https://comic.invalid/end.png,{&quot;click&quot;:&quot;openEnd({b:2})&quot;,&quot;style&quot;:&quot;FULL&quot;}">
+        """
+        let blocks = ChapterImageParser().blocks(in: content, baseURL: base)
+        #expect(blocks.count == 4)
+        #expect(blocks[0].content == .text("第一段正文。"))
+        #expect(blocks[2].content == .text("中间正文段落。"))
+        let tags = ChapterImageParser().imageTags(in: content, baseURL: base)
+        #expect(tags.count == 2)
+        #expect(tags[0].descriptor.clickJS == "open({a:1})")
+        #expect(tags[1].descriptor.clickJS == "openEnd({b:2})")
+    }
+
+    @Test func inlineNativeCommentTagsConvertToClickableInlineSVGBadges() throws {
+        let html = """
+        <div rs-native>第一段正文内容。<comment count="23" onPress="java.showReadingBrowser('https://comic.invalid/get_para_review?item_id=1&amp;para=0','番茄段评')"></div>
+        <div rs-native>第二段没有段评。</div>
+        <div rs-native>第三段有大量段评。<comment count="128" onPress="java.showReadingBrowser('https://comic.invalid/get_para_review?item_id=1&amp;para=2','番茄段评')"></div>
+        """
+        let formatted = ChapterHTMLFormatter().format(html, baseURL: base)
+        let lines = formatted.components(separatedBy: .newlines).filter { !$0.isEmpty }
+        #expect(lines.count == 3)
+        #expect(lines[0].hasPrefix("第一段正文内容。<img "))
+        #expect(lines[1] == "第二段没有段评。")
+        #expect(lines[2].hasPrefix("第三段有大量段评。<img "))
+
+        let tags = ChapterImageParser().imageTags(in: formatted, baseURL: base)
+        #expect(tags.count == 2)
+        #expect(tags[0].descriptor.style == "TEXT")
+        #expect(tags[0].descriptor.clickJS == "java.showReadingBrowser('https://comic.invalid/get_para_review?item_id=1&para=0','番茄段评')")
+        let svg0 = try #require(ChapterImageParser.decodeDataURI(tags[0].descriptor.rawAddress))
+        #expect(String(data: svg0.data, encoding: .utf8)?.contains(">23<") == true)
+
+        #expect(tags[1].descriptor.style == "TEXT")
+        let svg1 = try #require(ChapterImageParser.decodeDataURI(tags[1].descriptor.rawAddress))
+        #expect(String(data: svg1.data, encoding: .utf8)?.contains(">99+<") == true)
+    }
+
+    @Test func formattingMoreThanTenInlineCommentsNeverCollidesMarkerPrefixes() throws {
+        let paragraphs = (0..<25).map { idx in
+            "<div rs-native>第\(idx)段。<comment count=\"\(idx + 10)\" onPress=\"java.showReadingBrowser('https://comic.invalid/review?para=\(idx)','段评')\"></div>"
+        }.joined(separator: "\n")
+        let formatted = ChapterHTMLFormatter().format(paragraphs, baseURL: base)
+        let lines = formatted.components(separatedBy: .newlines).filter { !$0.isEmpty }
+        #expect(lines.count == 25)
+        for (idx, line) in lines.enumerated() {
+            #expect(line.hasPrefix("第\(idx)段。<img "))
+            // No trailing leftover digit such as ">1" from prefix collision between _1 and _11.
+            #expect(line.hasSuffix("\">"))
+            let tags = ChapterImageParser().imageTags(in: line, baseURL: base)
+            #expect(tags.count == 1)
+            #expect(tags[0].descriptor.clickJS == "java.showReadingBrowser('https://comic.invalid/review?para=\(idx)','段评')")
+            let svg = try #require(ChapterImageParser.decodeDataURI(tags[0].descriptor.rawAddress))
+            #expect(String(data: svg.data, encoding: .utf8)?.contains(">\(idx + 10)<") == true)
+        }
+    }
 }

@@ -188,6 +188,68 @@ private struct ReaderCommentsBrowser: UIViewControllerRepresentable {
     }
 }
 
+struct ReaderCopyTextTarget: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+struct ReaderTextCopySheet: View {
+    let target: ReaderCopyTextTarget
+    let onCopied: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ReadingNavigationStack {
+            VStack(spacing: 12) {
+                SelectableCopyTextView(text: target.text)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                HStack(spacing: 12) {
+                    Button {
+                        UIPasteboard.general.string = target.text
+                        onCopied(target.text)
+                        dismiss()
+                    } label: {
+                        Label("复制本段", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+            .navigationTitle("选择复制")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+        .readingPresentationDetents([.medium, .large])
+        .readingPresentationDragIndicator()
+    }
+}
+
+private struct SelectableCopyTextView: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.font = .preferredFont(forTextStyle: .body)
+        tv.backgroundColor = .clear
+        tv.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
+        tv.text = text
+        return tv
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        if uiView.text != text { uiView.text = text }
+    }
+}
+
 extension NSAttributedString.Key {
     static let legadoInteractiveImage = NSAttributedString.Key("legado.interactiveImage")
 }
@@ -225,31 +287,55 @@ final class ReaderInlineImageCache {
     }
 
     func updateContext(source: BookSource?, book: Book?, chapter: BookChapter?) {
+        let contextChanged = activeSource?.id != source?.id
+            || activeBook?.bookUrl != book?.bookUrl
+            || activeChapter?.url != chapter?.url
         activeSource = source
         activeBook = book
         activeChapter = chapter
+        if contextChanged {
+            failed.removeAll()
+        }
     }
 
-    func cachedImage(for address: String) -> UIImage? {
-        cache.object(forKey: address as NSString)
+    func resetFailures() {
+        failed.removeAll()
     }
 
-    func didFail(for address: String) -> Bool {
-        failed.contains(address)
+    private func cacheKey(for address: String, source: BookSource?) -> String {
+        "\(source?.id ?? "")|\(address)"
     }
 
-    func requestLoad(address: String, targetWidth: CGFloat) {
-        guard cache.object(forKey: address as NSString) == nil,
-              !inFlight.contains(address),
-              !failed.contains(address) else { return }
-        inFlight.insert(address)
-        let source = activeSource ?? BookSource(bookSourceUrl: "", bookSourceName: "")
-        let book = activeBook ?? Book(bookUrl: "", name: "", origin: source.bookSourceUrl)
-        let chapter = activeChapter ?? BookChapter(url: "", title: "", bookUrl: book.bookUrl, index: 0)
+    func cachedImage(for address: String, source: BookSource? = nil) -> UIImage? {
+        let resolvedSource = source ?? activeSource
+        return cache.object(forKey: cacheKey(for: address, source: resolvedSource) as NSString)
+            ?? cache.object(forKey: address as NSString)
+    }
+
+    func didFail(for address: String, source: BookSource? = nil) -> Bool {
+        let resolvedSource = source ?? activeSource
+        return failed.contains(cacheKey(for: address, source: resolvedSource))
+    }
+
+    func requestLoad(
+        address: String,
+        targetWidth: CGFloat,
+        source explicitSource: BookSource? = nil,
+        book explicitBook: Book? = nil,
+        chapter explicitChapter: BookChapter? = nil
+    ) {
+        let source = explicitSource ?? activeSource ?? BookSource(bookSourceUrl: "", bookSourceName: "")
+        let book = explicitBook ?? activeBook ?? Book(bookUrl: "", name: "", origin: source.bookSourceUrl)
+        let chapter = explicitChapter ?? activeChapter ?? BookChapter(url: "", title: "", bookUrl: book.bookUrl, index: 0)
+        let key = cacheKey(for: address, source: source)
+        guard cache.object(forKey: key as NSString) == nil,
+              !inFlight.contains(key),
+              !failed.contains(key) else { return }
+        inFlight.insert(key)
         let clampedWidth = max(targetWidth, 240)
         Task {
             defer {
-                Task { @MainActor in self.inFlight.remove(address) }
+                Task { @MainActor in self.inFlight.remove(key) }
             }
             do {
                 let data = try await ChapterImageLoader().load(
@@ -278,12 +364,12 @@ final class ReaderInlineImageCache {
                 guard let image = decoded else { throw ChapterImageError.emptyImage }
                 await MainActor.run {
                     let cost = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
-                    self.cache.setObject(image, forKey: address as NSString, cost: max(cost, 1))
+                    self.cache.setObject(image, forKey: key as NSString, cost: max(cost, 1))
                     NotificationCenter.default.post(name: .readerInlineImageDidLoad, object: address)
                 }
             } catch {
                 await MainActor.run {
-                    self.failed.insert(address)
+                    self.failed.insert(key)
                     NotificationCenter.default.post(name: .readerInlineImageDidLoad, object: address)
                 }
             }
@@ -304,12 +390,18 @@ enum ReaderAttributedContentBuilder {
         contentWidth: CGFloat,
         fontSize: CGFloat,
         displayScale: CGFloat = UIScreen.main.scale,
-        foregroundColor: UIColor = .label
+        foregroundColor: UIColor = .label,
+        baseURL: URL? = nil,
+        maxImageHeight: CGFloat? = nil,
+        defaultImageStyle: String? = nil,
+        source: BookSource? = nil,
+        book: Book? = nil,
+        chapter: BookChapter? = nil
     ) -> NSAttributedString {
         guard containsImageMarkup(body) else {
             return NSAttributedString(string: body, attributes: bodyAttributes)
         }
-        let tags = ChapterImageParser().imageTags(in: body)
+        let tags = ChapterImageParser().imageTags(in: body, baseURL: baseURL)
         guard !tags.isEmpty else {
             return NSAttributedString(string: body, attributes: bodyAttributes)
         }
@@ -323,15 +415,37 @@ enum ReaderAttributedContentBuilder {
                 let textSegment = String(body[cursor..<range.lowerBound])
                 result.append(NSAttributedString(string: textSegment, attributes: bodyAttributes))
             }
-            if let attachmentString = makeAttachmentString(
+            if let built = makeAttachmentString(
                 for: descriptor,
                 bodyAttributes: bodyAttributes,
                 usableWidth: usableWidth,
+                maxImageHeight: maxImageHeight,
+                defaultImageStyle: defaultImageStyle,
                 fontSize: fontSize,
                 displayScale: displayScale,
-                foregroundColor: foregroundColor
+                foregroundColor: foregroundColor,
+                source: source,
+                book: book,
+                chapter: chapter
             ) {
-                result.append(attachmentString)
+                if built.isBlock {
+                    // Keep block image paragraph styles isolated from surrounding prose lines.
+                    if result.length > 0, !result.string.hasSuffix("\n") {
+                        result.append(NSAttributedString(string: "\n", attributes: bodyAttributes))
+                    }
+                    result.append(built.attributed)
+                    if range.upperBound < body.endIndex, !body[range.upperBound...].hasPrefix("\n") {
+                        result.append(NSAttributedString(string: "\n", attributes: bodyAttributes))
+                    }
+                } else {
+                    // Add a subtle thin space before inline badges so they don't crowd punctuation.
+                    if result.length > 0,
+                       let lastScalar = result.string.unicodeScalars.last,
+                       !CharacterSet.whitespacesAndNewlines.contains(lastScalar) {
+                        result.append(NSAttributedString(string: "\u{2009}", attributes: bodyAttributes))
+                    }
+                    result.append(built.attributed)
+                }
             }
             cursor = range.upperBound
         }
@@ -347,26 +461,74 @@ enum ReaderAttributedContentBuilder {
         for descriptor: ChapterImageDescriptor,
         bodyAttributes: [NSAttributedString.Key: Any],
         usableWidth: CGFloat,
+        maxImageHeight: CGFloat?,
+        defaultImageStyle: String?,
         fontSize: CGFloat,
         displayScale: CGFloat,
-        foregroundColor: UIColor
-    ) -> NSAttributedString? {
-        let isInlineTextStyle = descriptor.style?.uppercased() == "TEXT"
-        let inlineTargetHeight: CGFloat? = isInlineTextStyle ? max(fontSize * 1.3, 18) : nil
+        foregroundColor: UIColor,
+        source: BookSource?,
+        book: Book?,
+        chapter: BookChapter?
+    ) -> (attributed: NSAttributedString, isBlock: Bool)? {
+        let effectiveStyle = (descriptor.style ?? defaultImageStyle)?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let explicitInlineTextStyle = effectiveStyle == "TEXT"
+        // Match Android Legado ReviewColumn (~0.85-0.9x text size) so inline comment bubbles stay smaller than body glyphs.
+        let inlineTargetHeight = max(fontSize * 0.88, 14)
 
-        let image: UIImage?
+        var image: UIImage?
+        var isFallbackBadge = false
         if let (mime, data) = ChapterImageParser.decodeDataURI(descriptor.rawAddress) {
             if isSVG(mime: mime, data: data) {
                 image = ReaderSVGRenderer.shared.render(
                     svgData: data,
                     targetWidth: usableWidth,
-                    inlineHeight: inlineTargetHeight,
+                    inlineHeight: explicitInlineTextStyle ? inlineTargetHeight : nil,
                     scale: displayScale
                 )
             } else {
                 image = UIImage(data: data)
             }
+            if image == nil, descriptor.clickJS != nil {
+                isFallbackBadge = true
+                image = makeFallbackBadgeImage(
+                    title: "查看评论 〉",
+                    width: min(usableWidth, 180),
+                    fontSize: max(fontSize * 0.8, 13),
+                    foreground: foregroundColor,
+                    scale: displayScale
+                )
+            }
+        } else if descriptor.url.lowercased().hasPrefix("http://") || descriptor.url.lowercased().hasPrefix("https://") {
+            if let cached = ReaderInlineImageCache.shared.cachedImage(for: descriptor.rawAddress, source: source) {
+                image = cached
+            } else if ReaderInlineImageCache.shared.didFail(for: descriptor.rawAddress, source: source) {
+                isFallbackBadge = true
+                image = makeFallbackBadgeImage(
+                    title: descriptor.clickJS != nil ? "查看评论 〉" : "插图加载失败",
+                    width: min(usableWidth, 180),
+                    fontSize: max(fontSize * 0.8, 13),
+                    foreground: foregroundColor,
+                    scale: displayScale
+                )
+            } else {
+                ReaderInlineImageCache.shared.requestLoad(
+                    address: descriptor.rawAddress,
+                    targetWidth: usableWidth,
+                    source: source,
+                    book: book,
+                    chapter: chapter
+                )
+                isFallbackBadge = true
+                image = makeFallbackBadgeImage(
+                    title: descriptor.clickJS != nil ? "查看评论 〉" : "插图加载中…",
+                    width: min(usableWidth, 180),
+                    fontSize: max(fontSize * 0.8, 13),
+                    foreground: foregroundColor,
+                    scale: displayScale
+                )
+            }
         } else if descriptor.clickJS != nil {
+            isFallbackBadge = true
             image = makeFallbackBadgeImage(
                 title: "查看评论 〉",
                 width: min(usableWidth, 180),
@@ -374,45 +536,46 @@ enum ReaderAttributedContentBuilder {
                 foreground: foregroundColor,
                 scale: displayScale
             )
-        } else if descriptor.url.lowercased().hasPrefix("http://") || descriptor.url.lowercased().hasPrefix("https://") {
-            if let cached = ReaderInlineImageCache.shared.cachedImage(for: descriptor.rawAddress) {
-                image = cached
-            } else if ReaderInlineImageCache.shared.didFail(for: descriptor.rawAddress) {
-                image = makeFallbackBadgeImage(
-                    title: "插图加载失败",
-                    width: min(usableWidth, 180),
-                    fontSize: max(fontSize * 0.8, 13),
-                    foreground: foregroundColor,
-                    scale: displayScale
-                )
-            } else {
-                ReaderInlineImageCache.shared.requestLoad(address: descriptor.rawAddress, targetWidth: usableWidth)
-                image = makeFallbackBadgeImage(
-                    title: "插图加载中…",
-                    width: min(usableWidth, 180),
-                    fontSize: max(fontSize * 0.8, 13),
-                    foreground: foregroundColor,
-                    scale: displayScale
-                )
-            }
-        } else {
-            image = nil
         }
 
         guard let image, image.size.width > 0, image.size.height > 0 else { return nil }
         let attachment = ReaderInlineImageAttachment(descriptor: descriptor)
         attachment.image = image
 
+        let isSmallAutoInline = effectiveStyle == nil
+            && !isFallbackBadge
+            && image.size.width < 80
+            && image.size.height < 80
+        let isInline = (explicitInlineTextStyle || isSmallAutoInline) && (image.size.width / image.size.height <= 4)
+
         let drawSize: CGSize
-        if isInlineTextStyle, let inlineTargetHeight, image.size.width / image.size.height <= 4 {
+        if isInline {
             let ratio = image.size.width / image.size.height
             let h = inlineTargetHeight
             drawSize = CGSize(width: min(h * ratio, usableWidth), height: h)
-            attachment.bounds = CGRect(x: 0, y: -(h - fontSize) * 0.3, width: drawSize.width, height: drawSize.height)
+            let bodyFont = (bodyAttributes[.font] as? UIFont) ?? UIFont.systemFont(ofSize: fontSize)
+            let yOffset = (bodyFont.ascender + bodyFont.descender - h) * 0.5
+            attachment.bounds = CGRect(x: 0, y: yOffset, width: drawSize.width, height: drawSize.height)
         } else {
-            let width = min(image.size.width, usableWidth)
-            let ratio = image.size.height / image.size.width
-            let height = max(width * ratio, 16)
+            let aspect = image.size.height / image.size.width
+            var width: CGFloat
+            if let requestedWidth = parsedRequestedWidth(descriptor.width, usableWidth: usableWidth) {
+                width = min(max(requestedWidth, 16), usableWidth)
+            } else if effectiveStyle == "FULL" || effectiveStyle == "SINGLE" {
+                width = isFallbackBadge ? min(image.size.width, usableWidth) : usableWidth
+            } else {
+                width = min(image.size.width, usableWidth)
+            }
+            var height = max(width * aspect, 16)
+            // Mirror Android Legado TextChapterLayout: in paged mode, clamp block image height
+            // to the visible page height so images never clip or jam pagination.
+            if let maxImageHeight, maxImageHeight > 48 {
+                let cap = max(maxImageHeight - 16, 48)
+                if height > cap {
+                    width = max(width * (cap / height), 16)
+                    height = cap
+                }
+            }
             drawSize = CGSize(width: width, height: height)
             attachment.bounds = CGRect(x: 0, y: 0, width: drawSize.width, height: drawSize.height)
         }
@@ -420,9 +583,14 @@ enum ReaderAttributedContentBuilder {
         var attributes: [NSAttributedString.Key: Any] = [
             .legadoInteractiveImage: descriptor
         ]
-        if !isInlineTextStyle || drawSize.width > usableWidth * 0.5 {
+        let isBlock = !isInline
+        if isBlock {
             let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = .center
+            switch effectiveStyle {
+            case "LEFT": paragraph.alignment = .left
+            case "RIGHT": paragraph.alignment = .right
+            default: paragraph.alignment = .center
+            }
             paragraph.firstLineHeadIndent = 0
             paragraph.headIndent = 0
             paragraph.paragraphSpacingBefore = 6
@@ -435,16 +603,24 @@ enum ReaderAttributedContentBuilder {
 
         let output = NSMutableAttributedString(attachment: attachment)
         output.addAttributes(attributes, range: NSRange(location: 0, length: output.length))
-        return output
+        return (output, isBlock)
     }
 
-    private static func isSVG(mime: String?, data: Data) -> Bool {
-        if mime?.lowercased().contains("svg") == true { return true }
-        guard let prefix = String(data: data.prefix(256), encoding: .utf8)?.lowercased() else { return false }
-        return prefix.contains("<svg")
+    private static func parsedRequestedWidth(_ raw: String?, usableWidth: CGFloat) -> CGFloat? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasSuffix("%"), let pct = Double(trimmed.dropLast()), pct > 0 {
+            return usableWidth * CGFloat(min(pct, 100)) / 100.0
+        }
+        let numeric = trimmed.lowercased().replacingOccurrences(of: "px", with: "")
+        if let value = Double(numeric), value > 0 {
+            return CGFloat(value)
+        }
+        return nil
     }
 
-    private static func makeFallbackBadgeImage(
+    static func makeFallbackBadgeImage(
         title: String,
         width: CGFloat,
         fontSize: CGFloat,
@@ -471,6 +647,12 @@ enum ReaderAttributedContentBuilder {
             let size = text.size(withAttributes: attrs)
             text.draw(at: CGPoint(x: (width - size.width) / 2, y: (height - size.height) / 2), withAttributes: attrs)
         }
+    }
+
+    private static func isSVG(mime: String?, data: Data) -> Bool {
+        if mime?.lowercased().contains("svg") == true { return true }
+        guard let prefix = String(data: data.prefix(256), encoding: .utf8)?.lowercased() else { return false }
+        return prefix.contains("<svg")
     }
 }
 
@@ -529,8 +711,8 @@ final class ReaderSVGRenderer {
         if node.style.opacity < 1 {
             cg.setAlpha(CGFloat(max(0, min(node.style.opacity, 1))))
         }
-        if node.translate != .zero {
-            cg.translateBy(x: node.translate.x, y: node.translate.y)
+        if !node.transform.isIdentity {
+            cg.concatenate(node.transform)
         }
         switch node.kind {
         case .rect(let x, let y, let w, let h, let rx, let ry):
@@ -601,6 +783,8 @@ final class ReaderSVGRenderer {
             cg.addPath(path.cgPath)
             cg.setStrokeColor(stroke.withAlphaComponent(style.strokeAlpha).cgColor)
             cg.setLineWidth(style.strokeWidth)
+            cg.setLineJoin(.round)
+            cg.setLineCap(.round)
             cg.strokePath()
         }
     }
@@ -647,7 +831,7 @@ private struct SVGNode {
 
     let kind: Kind
     let style: SVGStyle
-    let translate: CGPoint
+    let transform: CGAffineTransform
 }
 
 private struct SVGDocument {
@@ -659,12 +843,23 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
     private var viewBox = CGRect.zero
     private var nodes: [SVGNode] = []
     private var styleStack: [SVGStyle] = [SVGStyle()]
-    private var translateStack: [CGPoint] = [.zero]
+    private var transformStack: [CGAffineTransform] = [.identity]
 
-    private var activeText: (x: CGFloat, y: CGFloat, style: SVGStyle, translate: CGPoint, buffer: String)?
+    private var activeText: (x: CGFloat, y: CGFloat, style: SVGStyle, transform: CGAffineTransform, buffer: String)?
 
     func parse(data: Data) -> SVGDocument? {
-        let parser = XMLParser(data: data)
+        let sanitized: Data
+        if let xml = String(data: data, encoding: .utf8) {
+            let escaped = xml.replacingOccurrences(
+                of: #"&(?!(?:[a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);)"#,
+                with: "&amp;",
+                options: .regularExpression
+            )
+            sanitized = Data(escaped.utf8)
+        } else {
+            sanitized = data
+        }
+        let parser = XMLParser(data: sanitized)
         parser.delegate = self
         guard parser.parse() else { return nil }
         if viewBox.width <= 0 || viewBox.height <= 0 {
@@ -684,12 +879,12 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
         let attrs = mergedAttributes(attributeDict)
         let parentStyle = styleStack.last ?? SVGStyle()
         let style = applying(attrs: attrs, to: parentStyle, isLine: tag == "line")
-        let parentTranslate = translateStack.last ?? .zero
-        let localTranslate = parseTranslate(attrs["transform"])
-        let combinedTranslate = CGPoint(x: parentTranslate.x + localTranslate.x, y: parentTranslate.y + localTranslate.y)
+        let parentTransform = transformStack.last ?? .identity
+        let localTransform = parseTransform(attrs["transform"])
+        let combinedTransform = localTransform.concatenating(parentTransform)
 
         styleStack.append(style)
-        translateStack.append(combinedTranslate)
+        transformStack.append(combinedTransform)
 
         switch tag {
         case "svg":
@@ -712,14 +907,14 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
             let rx = parseLength(attrs["rx"], reference: viewBox.width) ?? 0
             let ry = parseLength(attrs["ry"], reference: viewBox.height) ?? rx
             if w > 0, h > 0 {
-                nodes.append(.init(kind: .rect(x: x, y: y, w: w, h: h, rx: rx, ry: ry), style: style, translate: combinedTranslate))
+                nodes.append(.init(kind: .rect(x: x, y: y, w: w, h: h, rx: rx, ry: ry), style: style, transform: combinedTransform))
             }
         case "circle":
             let cx = parseLength(attrs["cx"], reference: viewBox.width) ?? 0
             let cy = parseLength(attrs["cy"], reference: viewBox.height) ?? 0
             let r = parseLength(attrs["r"], reference: min(viewBox.width, viewBox.height)) ?? 0
             if r > 0 {
-                nodes.append(.init(kind: .circle(cx: cx, cy: cy, r: r), style: style, translate: combinedTranslate))
+                nodes.append(.init(kind: .circle(cx: cx, cy: cy, r: r), style: style, transform: combinedTransform))
             }
         case "ellipse":
             let cx = parseLength(attrs["cx"], reference: viewBox.width) ?? 0
@@ -727,14 +922,14 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
             let rx = parseLength(attrs["rx"], reference: viewBox.width) ?? 0
             let ry = parseLength(attrs["ry"], reference: viewBox.height) ?? 0
             if rx > 0, ry > 0 {
-                nodes.append(.init(kind: .ellipse(cx: cx, cy: cy, rx: rx, ry: ry), style: style, translate: combinedTranslate))
+                nodes.append(.init(kind: .ellipse(cx: cx, cy: cy, rx: rx, ry: ry), style: style, transform: combinedTransform))
             }
         case "line":
             let x1 = parseLength(attrs["x1"], reference: viewBox.width) ?? 0
             let y1 = parseLength(attrs["y1"], reference: viewBox.height) ?? 0
             let x2 = parseLength(attrs["x2"], reference: viewBox.width) ?? 0
             let y2 = parseLength(attrs["y2"], reference: viewBox.height) ?? 0
-            nodes.append(.init(kind: .line(x1: x1, y1: y1, x2: x2, y2: y2), style: style, translate: combinedTranslate))
+            nodes.append(.init(kind: .line(x1: x1, y1: y1, x2: x2, y2: y2), style: style, transform: combinedTransform))
         case "polygon", "polyline":
             let nums = parseNumbers(attrs["points"] ?? "")
             var pts: [CGPoint] = []
@@ -744,20 +939,20 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
                 idx += 2
             }
             if !pts.isEmpty {
-                nodes.append(.init(kind: .polygon(points: pts, closed: tag == "polygon"), style: style, translate: combinedTranslate))
+                nodes.append(.init(kind: .polygon(points: pts, closed: tag == "polygon"), style: style, transform: combinedTransform))
             }
         case "path":
             if let d = attrs["d"], !d.isEmpty {
-                nodes.append(.init(kind: .path(d: d), style: style, translate: combinedTranslate))
+                nodes.append(.init(kind: .path(d: d), style: style, transform: combinedTransform))
             }
         case "text":
             let x = parseLength(attrs["x"], reference: viewBox.width) ?? 0
             let y = parseLength(attrs["y"], reference: viewBox.height) ?? 0
-            activeText = (x, y, style, combinedTranslate, "")
+            activeText = (x, y, style, combinedTransform, "")
         case "tspan":
             if var current = activeText {
                 if !current.buffer.isEmpty {
-                    nodes.append(.init(kind: .text(x: current.x, y: current.y, content: current.buffer), style: current.style, translate: current.translate))
+                    nodes.append(.init(kind: .text(x: current.x, y: current.y, content: current.buffer), style: current.style, transform: current.transform))
                     current.buffer = ""
                 }
                 if let x = parseLength(attrs["x"], reference: viewBox.width) { current.x = x }
@@ -783,12 +978,12 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
         let tag = elementName.lowercased()
         if tag == "text", let current = activeText {
             if !current.buffer.isEmpty {
-                nodes.append(.init(kind: .text(x: current.x, y: current.y, content: current.buffer), style: current.style, translate: current.translate))
+                nodes.append(.init(kind: .text(x: current.x, y: current.y, content: current.buffer), style: current.style, transform: current.transform))
             }
             activeText = nil
         }
         if styleStack.count > 1 { styleStack.removeLast() }
-        if translateStack.count > 1 { translateStack.removeLast() }
+        if transformStack.count > 1 { transformStack.removeLast() }
     }
 
     private func mergedAttributes(_ raw: [String: String]) -> [String: String] {
@@ -867,13 +1062,44 @@ private final class SVGDocumentParser: NSObject, XMLParserDelegate {
         }
     }
 
-    private func parseTranslate(_ transform: String?) -> CGPoint {
-        guard let transform,
-              let range = transform.range(of: #"translate\s*\(([^)]+)\)"#, options: .regularExpression) else { return .zero }
-        let nums = parseNumbers(String(transform[range]))
-        if nums.count >= 2 { return CGPoint(x: nums[0], y: nums[1]) }
-        if nums.count == 1 { return CGPoint(x: nums[0], y: 0) }
-        return .zero
+    private func parseTransform(_ transform: String?) -> CGAffineTransform {
+        guard let transform, !transform.isEmpty,
+              let regex = try? NSRegularExpression(pattern: #"(translate|scale|rotate)\s*\(([^)]+)\)"#, options: .caseInsensitive) else {
+            return .identity
+        }
+        var result = CGAffineTransform.identity
+        for match in regex.matches(in: transform, range: NSRange(transform.startIndex..., in: transform)) {
+            guard let nameRange = Range(match.range(at: 1), in: transform),
+                  let argsRange = Range(match.range(at: 2), in: transform) else { continue }
+            let name = transform[nameRange].lowercased()
+            let nums = parseNumbers(String(transform[argsRange]))
+            let op: CGAffineTransform
+            switch name {
+            case "translate":
+                let tx = nums.first ?? 0
+                let ty = nums.count >= 2 ? nums[1] : 0
+                op = CGAffineTransform(translationX: tx, y: ty)
+            case "scale":
+                let sx = nums.first ?? 1
+                let sy = nums.count >= 2 ? nums[1] : sx
+                op = CGAffineTransform(scaleX: sx, y: sy)
+            case "rotate":
+                guard let degrees = nums.first else { continue }
+                let radians = degrees * .pi / 180
+                if nums.count >= 3 {
+                    let cx = nums[1], cy = nums[2]
+                    op = CGAffineTransform(translationX: -cx, y: -cy)
+                        .concatenating(CGAffineTransform(rotationAngle: radians))
+                        .concatenating(CGAffineTransform(translationX: cx, y: cy))
+                } else {
+                    op = CGAffineTransform(rotationAngle: radians)
+                }
+            default:
+                continue
+            }
+            result = op.concatenating(result)
+        }
+        return result
     }
 
     private func parseColor(_ raw: String) -> UIColor? {

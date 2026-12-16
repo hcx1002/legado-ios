@@ -40,6 +40,7 @@ struct ReaderComicView: UIViewRepresentable {
     let jumpPosition: Int?
     let onPosition: (Int, Int, Int) -> Void
     let onTap: () -> Void
+    var onTapInteractiveImage: ((ChapterImageDescriptor) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -70,7 +71,7 @@ struct ReaderComicView: UIViewRepresentable {
         doubleTap.numberOfTapsRequired = 2
         doubleTap.delegate = context.coordinator
 
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.require(toFail: doubleTap)
         tap.delegate = context.coordinator
 
@@ -149,7 +150,19 @@ struct ReaderComicView: UIViewRepresentable {
             table?.isScrollEnabled = scrollView.zoomScale <= 1.02
         }
 
-        @objc func tapped() { owner.onTap() }
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            if let table,
+               let indexPath = table.indexPathForRow(at: gesture.location(in: table)),
+               owner.blocks.indices.contains(indexPath.row),
+               case .image(let address) = owner.blocks[indexPath.row].content {
+                let descriptor = ChapterImageParser.parseAddress(address)
+                if descriptor.clickJS != nil, let onTapImage = owner.onTapInteractiveImage {
+                    onTapImage(descriptor)
+                    return
+                }
+            }
+            owner.onTap()
+        }
 
         @objc func doubleTapped(_ gesture: UITapGestureRecognizer) {
             guard let container = zoomContainer, let table else { return }
@@ -283,6 +296,20 @@ struct ReaderComicView: UIViewRepresentable {
                     self.updateSize(image, row: row)
                 } catch {
                     guard !Task.isCancelled, let cell else { return }
+                    let descriptor = ChapterImageParser.parseAddress(address)
+                    if descriptor.clickJS != nil {
+                        let fallbackWidth = min(max(self?.table?.bounds.width ?? UIScreen.main.bounds.width, 160), 220)
+                        let badge = ReaderAttributedContentBuilder.makeFallbackBadgeImage(
+                            title: "查看评论 〉",
+                            width: fallbackWidth,
+                            fontSize: max(self?.owner.fontSize ?? 16, 13) * 0.85,
+                            foreground: self?.owner.foreground ?? .label,
+                            scale: UIScreen.main.scale
+                        )
+                        cell.show(badge)
+                        self?.updateSize(badge, row: row)
+                        return
+                    }
                     cell.spinner.stopAnimating()
                     cell.caption.text = "图片加载失败\n\(error.localizedDescription)"
                     cell.setRetryVisible(true)
@@ -401,6 +428,7 @@ struct ReaderComicPagedView: View {
     let onTap: () -> Void
     let onNextChapter: () -> Void
     let onPreviousChapter: () -> Void
+    var onTapInteractiveImage: ((ChapterImageDescriptor) -> Void)? = nil
 
     @State private var currentSpreadIndex = 0
     @State private var didRestoreInitial = false
@@ -438,7 +466,18 @@ struct ReaderComicPagedView: View {
                             book: book,
                             chapter: chapter,
                             background: background,
-                            onTapCenter: onTap,
+                            onTapCenter: {
+                                if spread.items.count == 1,
+                                   let item = spread.items.first,
+                                   let onTapImage = onTapInteractiveImage {
+                                    let descriptor = ChapterImageParser.parseAddress(item.address)
+                                    if descriptor.clickJS != nil {
+                                        onTapImage(descriptor)
+                                        return
+                                    }
+                                }
+                                onTap()
+                            },
                             onTapLeft: { stepPage(isRTL ? 1 : -1, totalSpreads: displaySpreads.count) },
                             onTapRight: { stepPage(isRTL ? -1 : 1, totalSpreads: displaySpreads.count) }
                         )
@@ -451,6 +490,10 @@ struct ReaderComicPagedView: View {
                     restoreInitialSpread(displaySpreads: displaySpreads)
                 }
                 .onChange(of: chapter.id) { _ in
+                    didRestoreInitial = false
+                    restoreInitialSpread(displaySpreads: displaySpreads)
+                }
+                .onChange(of: blocks) { _ in
                     didRestoreInitial = false
                     restoreInitialSpread(displaySpreads: displaySpreads)
                 }
@@ -544,24 +587,39 @@ private struct ComicSpreadPageView: View {
                 )
             } else if let failed = items.first(where: { failedErrors[$0.id] != nil }),
                       let message = failedErrors[failed.id] {
-                VStack(spacing: 12) {
-                    Image(systemName: "photo.badge.exclamationmark")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
-                    Text("第 \(failed.pageNumber) 页加载失败")
-                        .font(.headline)
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button("重试加载") {
-                        Task { await loadAll(force: true) }
+                ZStack {
+                    HStack(spacing: 0) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform: onTapLeft)
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform: onTapCenter)
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform: onTapRight)
                     }
-                    .readingSecondaryButtonStyle()
+                    VStack(spacing: 12) {
+                        Image(systemName: "photo.badge.exclamationmark")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                        Text("第 \(failed.pageNumber) 页加载失败")
+                            .font(.headline)
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("重试加载") {
+                            Task { await loadAll(force: true) }
+                        }
+                        .readingSecondaryButtonStyle()
+                    }
+                    .padding(24)
                 }
-                .padding(24)
             } else {
-                ProgressView("正在加载漫画页…")
+                ZStack {
+                    HStack(spacing: 0) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform: onTapLeft)
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform: onTapCenter)
+                        Color.clear.contentShape(Rectangle()).onTapGesture(perform: onTapRight)
+                    }
+                    ProgressView("正在加载漫画页…")
+                        .allowsHitTesting(false)
+                }
             }
         }
         .task(id: items.map(\.address).joined(separator: "|")) {

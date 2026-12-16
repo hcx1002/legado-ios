@@ -101,32 +101,31 @@ final class ReaderViewModel: ObservableObject {
     @Published private(set) var effectiveReplaceRuleIDs: [Int64] = []
     @Published private(set) var chineseConvertMode: ChineseConvertMode =
         ChineseConvertMode(rawValue: UserDefaults.standard.integer(forKey: "chineseConverterType")) ?? .off
-    /// Pure image / comic chapters use ReaderComicView. Text chapters with inline SVG
-    /// or interactive comment cards (e.g. paragraph/chapter reviews) stay in the text reader.
+    /// Dedicated comic mode is reserved for comic sources/books or pure-image chapters
+    /// without prose. Matching Android Legado's unified TextChapterLayout pipeline,
+    /// novel chapters that mix text with illustrations or interactive cards stay in
+    /// the text/scroll reader so prose and tap-to-turn-page/chapter controls remain intact.
     var hasImageContent: Bool {
         guard imageBlocks.contains(where: { if case .image = $0.content { return true }; return false }) else {
             return false
         }
         if source?.bookSourceType == 2 || book.type == 2 { return true }
-        var hasText = false
-        var hasInlineOrInteractiveCard = false
-        for block in imageBlocks {
-            switch block.content {
-            case .text(let value):
-                if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hasText = true }
-            case .image(let address):
-                let descriptor = ChapterImageParser.parseAddress(address)
-                if descriptor.clickJS != nil
-                    || descriptor.url.lowercased().hasPrefix("data:image/svg+xml")
-                    || descriptor.style?.uppercased() == "TEXT" {
-                    hasInlineOrInteractiveCard = true
-                }
+        let hasText = imageBlocks.contains { block in
+            if case .text(let value) = block.content {
+                return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
-        }
-        if hasText && (hasInlineOrInteractiveCard || source?.ruleContent?.imageStyle?.uppercased() == "TEXT") {
             return false
         }
-        return true
+        return !hasText
+    }
+    var effectiveImageStyle: String? {
+        let bookStyle = book.readConfig?.imageStyle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let bookStyle, !bookStyle.isEmpty { return bookStyle }
+        let sourceStyle = source?.ruleContent?.imageStyle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return sourceStyle?.isEmpty == false ? sourceStyle : nil
+    }
+    var chapterBaseURL: URL? {
+        currentChapter.flatMap { URL(string: $0.baseUrl.isEmpty ? $0.url : $0.baseUrl) }
     }
     var imageSource: BookSource { source ?? BookSource(bookSourceUrl: book.origin, bookSourceName: book.originName) }
 

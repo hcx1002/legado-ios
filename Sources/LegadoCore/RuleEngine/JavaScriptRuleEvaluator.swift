@@ -1424,6 +1424,18 @@ public struct JavaScriptRuleEvaluator: Sendable {
               java.startBrowser = function (url, title) {
                 java.__startBrowser(url == null ? '' : String(url), title == null ? '' : String(title), false);
               };
+              java.showReadingBrowser = function (url, title) {
+                java.__startBrowser(url == null ? '' : String(url), title == null ? '评论' : String(title), false);
+              };
+              java.startBrowserDp = function (url, title) {
+                java.__startBrowser(url == null ? '' : String(url), title == null ? '段评' : String(title), false);
+              };
+              java.showBrowser = function (url, htmlOrTitle, js, config) {
+                var title = (typeof htmlOrTitle === 'string' && htmlOrTitle.indexOf('<') < 0 && htmlOrTitle.length <= 60)
+                  ? htmlOrTitle
+                  : '评论';
+                java.__startBrowser(url == null ? '' : String(url), title, false);
+              };
               java.startBrowserAwait = function (url, title) {
                 return wrapBrowserResponse(
                   java.__startBrowser(url == null ? '' : String(url), title == null ? '' : String(title), true)
