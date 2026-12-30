@@ -445,8 +445,11 @@
 
       <div class="actions">
         <a class="btn btn-primary" href="#siboot">
-          查看 siboot 免电脑安装教程（推荐）
+          查看 siboot 免电脑安装 / 更新教程（推荐）
         </a>
+        <button id="btn-copy-ipa-hero" class="btn btn-secondary" type="button">
+          复制最新安装包地址（.ipa）
+        </button>
         <a id="btn-sidestore" class="btn btn-secondary" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fhcx1002%2Flegado-ios%2Fmain%2Fdocs%2Faltstore.json">
           添加到 SideStore
         </a>
@@ -588,6 +591,21 @@
             </div>
           </div>
         </li>
+
+        <li id="siboot-update" class="step">
+          <div class="step-head">
+            <span class="step-num">5</span>
+            <h3 class="step-title">后续如何更新（覆盖安装保留数据）</h3>
+          </div>
+          <div class="step-body">
+            <ul>
+              <li><strong>无需卸载旧版</strong>：只要保持使用<strong>同一个 Apple ID</strong> 签名，直接重新安装新版 <code class="inline-code">.ipa</code> 即可原地覆盖升级，书架、书源与阅读进度均会保留，同时自动刷新 7 天签名有效期。</li>
+              <li><strong>更新流程</strong>：打开 <strong>a-Shell</strong> 输入 <code class="inline-code">siboot</code> 回车启动（不用重跑安装命令）→ 如提示需要配对则切换 WireGuard / LocalDevVPN → 进入 <strong>安装</strong> 页切换为 <strong>自定义 .ipa</strong> → 粘贴最新安装包链接并安装。</li>
+              <li><strong>一键获取新链接</strong>：后续发版时直接打开本页面，点击顶部的「<strong>复制最新安装包地址（.ipa）</strong>」或上方「<strong>复制链接</strong>」按钮即可复制最新直链。</li>
+              <li><span class="muted">建议更新前先在应用内做一次 WebDAV 备份，避免误卸载或更换 Apple ID 导致本地数据丢失。</span></li>
+            </ul>
+          </div>
+        </li>
       </ol>
     </section>
 
@@ -617,6 +635,7 @@
       const btnAltStore = document.getElementById("btn-altstore");
       const btnSideStore = document.getElementById("btn-sidestore");
       const btnCopy = document.getElementById("btn-copy");
+      const btnCopyIpaHero = document.getElementById("btn-copy-ipa-hero");
       const btnCopyIpa = document.getElementById("btn-copy-ipa");
       const ipaUrlEl = document.getElementById("ipa-url");
       const ipaUrlLabelEl = document.getElementById("ipa-url-label");
@@ -660,12 +679,16 @@
         }
         window.clearTimeout(Number(button.dataset.timerId || 0));
         button.dataset.timerId = String(window.setTimeout(function () {
-          button.textContent = originalText;
+          button.textContent = button.dataset.originalText || originalText;
         }, 2000));
       }
 
       btnCopy.addEventListener("click", function () {
         copyText(SOURCE_URL, btnCopy, "已复制应用源地址", "请长按下方地址手动复制");
+      });
+
+      btnCopyIpaHero.addEventListener("click", function () {
+        copyText(latestDownloadURL, btnCopyIpaHero, "已复制最新安装包地址", "请前往下方长按复制链接");
       });
 
       btnCopyIpa.addEventListener("click", function () {
@@ -701,6 +724,9 @@
             const versionLabel = "v" + version + (build ? " (" + build + ")" : "");
             document.getElementById("meta-version").textContent = versionLabel;
             ipaUrlLabelEl.textContent = "最新未签名 .ipa 下载链接（" + versionLabel + "）";
+            const heroCopyText = "复制最新安装包地址（" + versionLabel + "）";
+            btnCopyIpaHero.textContent = heroCopyText;
+            btnCopyIpaHero.dataset.originalText = heroCopyText;
           }
 
           const minOS = latest && latest.minOSVersion;
