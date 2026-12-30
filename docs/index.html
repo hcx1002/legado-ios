@@ -4,13 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>幻彩希阅读 · AltStore / SideStore 应用源</title>
-  <meta name="description" content="一键将幻彩希阅读（Legado iOS）添加到 AltStore Classic、SideStore 或 LiveContainer。" />
+  <title>幻彩希阅读 · 下载与安装教程（siboot / SideStore / AltStore）</title>
+  <meta name="description" content="幻彩希阅读（Legado iOS）安装引导页：包含 siboot 免电脑自签安装教程，以及 AltStore Classic、SideStore 与 LiveContainer 应用源。" />
   <style>
     :root {
       --accent: #315C50;
       --accent-hover: #274a40;
       --accent-soft: rgba(49, 92, 80, 0.12);
+      --warn-bg: rgba(180, 114, 24, 0.11);
+      --warn-border: rgba(180, 114, 24, 0.28);
+      --warn-text: #7c4d0b;
       --bg: #f6f7f6;
       --card: #ffffff;
       --border: rgba(15, 23, 20, 0.08);
@@ -25,6 +28,9 @@
         --accent: #4e9a84;
         --accent-hover: #5eb098;
         --accent-soft: rgba(78, 154, 132, 0.16);
+        --warn-bg: rgba(235, 168, 66, 0.14);
+        --warn-border: rgba(235, 168, 66, 0.32);
+        --warn-text: #f3c87b;
         --bg: #0f1412;
         --card: #171e1c;
         --border: rgba(255, 255, 255, 0.08);
@@ -37,6 +43,8 @@
 
     * { box-sizing: border-box; }
 
+    html { scroll-behavior: smooth; }
+
     body {
       margin: 0;
       min-height: 100vh;
@@ -47,13 +55,16 @@
       color: var(--text);
       display: flex;
       justify-content: center;
-      padding: 28px 16px 48px;
+      padding: 28px 16px 56px;
       line-height: 1.6;
     }
 
     main {
       width: 100%;
-      max-width: 560px;
+      max-width: 600px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
     }
 
     .card {
@@ -96,7 +107,7 @@
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin: 16px 0 22px;
+      margin: 16px 0 18px;
     }
 
     .pill {
@@ -108,6 +119,22 @@
       color: var(--accent);
       font-size: 0.82rem;
       font-weight: 600;
+    }
+
+    .notice {
+      margin-bottom: 18px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      font-size: 0.88rem;
+    }
+
+    .notice a {
+      color: inherit;
+      font-weight: 600;
+      text-decoration: underline;
     }
 
     .banner {
@@ -210,8 +237,171 @@
 
     .tips li + li { margin-top: 4px; }
 
+    /* siboot 教程卡片样式 */
+    .guide-header {
+      margin-bottom: 18px;
+    }
+
+    .guide-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .guide-title-row h2 {
+      margin: 0;
+      font-size: 1.24rem;
+      line-height: 1.3;
+    }
+
+    .guide-desc {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .guide-desc a,
+    .step-body a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .guide-desc a:hover,
+    .step-body a:hover {
+      text-decoration: underline;
+    }
+
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .step {
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 0.8rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .step-title {
+      margin: 0;
+      font-size: 0.98rem;
+      font-weight: 700;
+    }
+
+    .step-body {
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+
+    .step-body ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .step-body li + li {
+      margin-top: 6px;
+    }
+
+    .step-body p {
+      margin: 0 0 8px;
+    }
+
+    .step-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .inline-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84em;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: var(--code-bg);
+    }
+
+    .cmd-block {
+      margin: 10px 0;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+    }
+
+    .cmd-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .cmd-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .btn-copy-sm {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn-copy-sm:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .cmd-code {
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      word-break: break-all;
+      color: var(--text);
+      user-select: all;
+    }
+
     footer {
-      margin-top: 18px;
       text-align: center;
       font-size: 0.82rem;
       color: var(--muted);
@@ -237,7 +427,7 @@
         />
         <div>
           <h1 id="app-name">幻彩希阅读</h1>
-          <p id="app-subtitle" class="subtitle">AltStore Classic / SideStore / LiveContainer 应用源</p>
+          <p id="app-subtitle" class="subtitle">siboot 免电脑自签教程 &amp; AltStore / SideStore 应用源</p>
         </div>
       </div>
 
@@ -247,14 +437,21 @@
         <span id="meta-size" class="pill" style="display:none;"></span>
       </div>
 
+      <div class="notice">
+        <strong>安装提示：</strong>近期 AltStore 可能无法正常使用，实测可使用开源工具 <a href="#siboot">siboot</a> 直接在手机上免电脑安装幻彩希阅读。
+      </div>
+
       <div id="redirect-banner" class="banner" role="status"></div>
 
       <div class="actions">
-        <a id="btn-altstore" class="btn btn-primary" href="altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fhcx1002%2Flegado-ios%2Fmain%2Fdocs%2Faltstore.json">
-          添加到 AltStore Classic
+        <a class="btn btn-primary" href="#siboot">
+          查看 siboot 免电脑安装教程（推荐）
         </a>
-        <a id="btn-sidestore" class="btn btn-primary" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fhcx1002%2Flegado-ios%2Fmain%2Fdocs%2Faltstore.json">
+        <a id="btn-sidestore" class="btn btn-secondary" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fhcx1002%2Flegado-ios%2Fmain%2Fdocs%2Faltstore.json">
           添加到 SideStore
+        </a>
+        <a id="btn-altstore" class="btn btn-secondary" href="altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fhcx1002%2Flegado-ios%2Fmain%2Fdocs%2Faltstore.json">
+          添加到 AltStore Classic
         </a>
         <button id="btn-copy" class="btn btn-secondary" type="button">
           复制应用源地址
@@ -281,10 +478,124 @@
       </ul>
     </section>
 
+    <section id="siboot" class="card" aria-labelledby="siboot-heading">
+      <div class="guide-header">
+        <div class="guide-title-row">
+          <h2 id="siboot-heading">siboot 免电脑安装教程</h2>
+          <span class="pill">实测可用</span>
+        </div>
+        <p class="guide-desc">
+          AltStore 不可用时的替代安装方式，基于开源项目
+          <a href="https://github.com/FrizzleM/siboot" target="_blank" rel="noopener noreferrer">FrizzleM/siboot</a>，可在 iPhone / iPad 上直接自签安装自定义 <code class="inline-code">.ipa</code>。
+        </p>
+      </div>
+
+      <ol class="steps">
+        <li class="step">
+          <div class="step-head">
+            <span class="step-num">1</span>
+            <h3 class="step-title">准备工作</h3>
+          </div>
+          <div class="step-body">
+            <ul>
+              <li>连上 <strong>Wi-Fi</strong>（首次配对必须使用 Wi-Fi）。</li>
+              <li>打开 <strong>设置 › 隐私与安全性 › 开发者模式</strong>，确认已打开并重启过设备。</li>
+              <li>在 App Store 下载 <strong>a-Shell</strong> 或 <strong>a-Shell mini</strong>。</li>
+              <li>
+                下载 <strong>WireGuard</strong>（用来做本机回环连接；<strong>LocalDevVPN</strong> 也可以）。
+                <span class="muted">国区 App Store 没有这两个应用，需要使用外区 Apple ID 下载。</span>
+              </li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-head">
+            <span class="step-num">2</span>
+            <h3 class="step-title">在 a-Shell 中安装并启动 siboot</h3>
+          </div>
+          <div class="step-body">
+            <p>打开 <strong>a-Shell</strong>（或 <strong>a-Shell mini</strong>），粘贴下面命令并回车：</p>
+
+            <div class="cmd-block">
+              <div class="cmd-top">
+                <span class="cmd-label">官方 GitHub 安装命令</span>
+                <button
+                  class="btn-copy-sm"
+                  type="button"
+                  data-copy="curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh"
+                >复制命令</button>
+              </div>
+              <code class="cmd-code">curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
+            </div>
+
+            <p class="muted">如果你现在没开代理 VPN、上面命令连不上 GitHub，改用官方自带的 jsDelivr 镜像地址（脚本里同样会校验官方 SHA-256，安全一致）：</p>
+
+            <div class="cmd-block">
+              <div class="cmd-top">
+                <span class="cmd-label">jsDelivr 镜像安装命令（免代理推荐）</span>
+                <button
+                  class="btn-copy-sm"
+                  type="button"
+                  data-copy="curl -fsSL https://cdn.jsdelivr.net/gh/FrizzleM/siboot@main/ashell/install.sh | sh"
+                >复制命令</button>
+              </div>
+              <code class="cmd-code">curl -fsSL https://cdn.jsdelivr.net/gh/FrizzleM/siboot@main/ashell/install.sh | sh</code>
+            </div>
+
+            <ul>
+              <li>下载完成后会自动全屏打开 siboot，弹出「<strong>本地网络</strong>」权限请求时务必点 <strong>允许</strong>。</li>
+              <li>以后再次启动不用重跑安装命令，直接打开 a-Shell 输入 <code class="inline-code">siboot</code> 回车即可。</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-head">
+            <span class="step-num">3</span>
+            <h3 class="step-title">先登录，后配对</h3>
+          </div>
+          <div class="step-body">
+            <ul>
+              <li>先登录苹果账号（Apple ID），检查确认证书、签名都没有问题。</li>
+              <li>打开「<strong>暂停以切换 VPN</strong>」，按提示切换到 WireGuard（或 LocalDevVPN）完成本机配对。</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-head">
+            <span class="step-num">4</span>
+            <h3 class="step-title">安装幻彩希阅读（自定义 .ipa）</h3>
+          </div>
+          <div class="step-body">
+            <ul>
+              <li>进入 siboot 的 <strong>安装</strong> 标签页。</li>
+              <li>默认显示的是 <strong>SideInstaller</strong>，点击它切换到 <strong>自定义 .ipa</strong>。</li>
+              <li>
+                粘贴幻彩希阅读的 <code class="inline-code">.ipa</code> 下载链接并开始安装：可直接复制下方最新版直链，或前往
+                <a href="https://github.com/hcx1002/legado-ios/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+                获取任意版本下载链接。
+              </li>
+            </ul>
+
+            <div class="cmd-block">
+              <div class="cmd-top">
+                <span class="cmd-label" id="ipa-url-label">最新未签名 .ipa 下载链接</span>
+                <button id="btn-copy-ipa" class="btn-copy-sm" type="button">复制链接</button>
+              </div>
+              <code id="ipa-url" class="cmd-code">https://github.com/hcx1002/legado-ios/releases/latest</code>
+            </div>
+          </div>
+        </li>
+      </ol>
+    </section>
+
     <footer>
       <a href="https://github.com/hcx1002/legado-ios">GitHub 仓库</a> ·
       <a href="./altstore.json">查看源 JSON</a> ·
-      <a href="https://github.com/hcx1002/legado-ios/releases">全部版本</a>
+      <a href="https://github.com/hcx1002/legado-ios/releases">全部版本</a> ·
+      <a href="https://github.com/FrizzleM/siboot" target="_blank" rel="noopener noreferrer">siboot 项目</a>
     </footer>
   </main>
 
@@ -306,7 +617,12 @@
       const btnAltStore = document.getElementById("btn-altstore");
       const btnSideStore = document.getElementById("btn-sidestore");
       const btnCopy = document.getElementById("btn-copy");
+      const btnCopyIpa = document.getElementById("btn-copy-ipa");
+      const ipaUrlEl = document.getElementById("ipa-url");
+      const ipaUrlLabelEl = document.getElementById("ipa-url-label");
       const banner = document.getElementById("redirect-banner");
+
+      let latestDownloadURL = "https://github.com/hcx1002/legado-ios/releases/latest";
 
       btnAltStore.href = schemes.altstore.url;
       btnSideStore.href = schemes.sidestore.url;
@@ -322,14 +638,15 @@
         }, 180);
       }
 
-      btnCopy.addEventListener("click", async function () {
-        const originalText = btnCopy.textContent;
+      async function copyText(text, button, successText, failText) {
+        const originalText = button.dataset.originalText || button.textContent;
+        button.dataset.originalText = originalText;
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(SOURCE_URL);
+            await navigator.clipboard.writeText(text);
           } else {
             const input = document.createElement("textarea");
-            input.value = SOURCE_URL;
+            input.value = text;
             input.style.position = "fixed";
             input.style.opacity = "0";
             document.body.appendChild(input);
@@ -337,13 +654,28 @@
             document.execCommand("copy");
             document.body.removeChild(input);
           }
-          btnCopy.textContent = "已复制应用源地址";
+          button.textContent = successText || "已复制";
         } catch (_) {
-          btnCopy.textContent = "请长按下方地址手动复制";
+          button.textContent = failText || "请手动长按复制";
         }
-        window.setTimeout(function () {
-          btnCopy.textContent = originalText;
-        }, 2000);
+        window.clearTimeout(Number(button.dataset.timerId || 0));
+        button.dataset.timerId = String(window.setTimeout(function () {
+          button.textContent = originalText;
+        }, 2000));
+      }
+
+      btnCopy.addEventListener("click", function () {
+        copyText(SOURCE_URL, btnCopy, "已复制应用源地址", "请长按下方地址手动复制");
+      });
+
+      btnCopyIpa.addEventListener("click", function () {
+        copyText(latestDownloadURL, btnCopyIpa, "已复制链接", "请长按下方链接复制");
+      });
+
+      document.querySelectorAll("[data-copy]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          copyText(button.getAttribute("data-copy") || "", button, "已复制命令", "请长按命令复制");
+        });
       });
 
       function formatSize(bytes) {
@@ -366,8 +698,9 @@
           const version = (latest && latest.version) || app.version;
           const build = latest && latest.buildVersion;
           if (version) {
-            document.getElementById("meta-version").textContent =
-              "v" + version + (build ? " (" + build + ")" : "");
+            const versionLabel = "v" + version + (build ? " (" + build + ")" : "");
+            document.getElementById("meta-version").textContent = versionLabel;
+            ipaUrlLabelEl.textContent = "最新未签名 .ipa 下载链接（" + versionLabel + "）";
           }
 
           const minOS = latest && latest.minOSVersion;
@@ -390,7 +723,9 @@
 
           const downloadURL = (latest && latest.downloadURL) || app.downloadURL;
           if (downloadURL) {
+            latestDownloadURL = downloadURL;
             document.getElementById("btn-download").href = downloadURL;
+            ipaUrlEl.textContent = downloadURL;
           }
         })
         .catch(function () {

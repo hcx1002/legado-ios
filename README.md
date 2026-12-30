@@ -24,10 +24,12 @@
 
 支持 **iOS / iPadOS 15.0 及以上**。
 
-[![添加到 AltStore Classic](https://img.shields.io/badge/AltStore%20Classic-%E4%B8%80%E9%94%AE%E6%B7%BB%E5%8A%A0%E6%BA%90-315C50?style=for-the-badge)](https://hcx1002.github.io/legado-ios/?open=altstore)
+[![siboot 免电脑安装教程](https://img.shields.io/badge/siboot-%E5%85%8D%E7%94%B5%E8%84%91%E5%AE%89%E8%A3%85%E6%95%99%E7%A8%8B-315C50?style=for-the-badge)](https://hcx1002.github.io/legado-ios/#siboot)
 [![添加到 SideStore](https://img.shields.io/badge/SideStore-%E4%B8%80%E9%94%AE%E6%B7%BB%E5%8A%A0%E6%BA%90-315C50?style=for-the-badge)](https://hcx1002.github.io/legado-ios/?open=sidestore)
-[![打开应用源页面](https://img.shields.io/badge/%E5%BA%94%E7%94%A8%E6%BA%90%E9%A1%B5%E9%9D%A2-GitHub%20Pages-4A7C6F?style=for-the-badge)](https://hcx1002.github.io/legado-ios/)
+[![添加到 AltStore Classic](https://img.shields.io/badge/AltStore%20Classic-%E4%B8%80%E9%94%AE%E6%B7%BB%E5%8A%A0%E6%BA%90-315C50?style=for-the-badge)](https://hcx1002.github.io/legado-ios/?open=altstore)
+[![打开安装与源页面](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E4%B8%8E%E6%BA%90%E9%A1%B5%E9%9D%A2-GitHub%20Pages-4A7C6F?style=for-the-badge)](https://hcx1002.github.io/legado-ios/)
 
+- **siboot 免电脑自签安装（推荐，AltStore 替代方案）**：近期 AltStore 可能不可用，实测可通过开源工具 [siboot](https://github.com/FrizzleM/siboot) 配合 `a-Shell` 在 iPhone / iPad 本机直接安装自定义 `.ipa`，完整步骤见 [siboot 安装教程（GitHub Pages）](https://hcx1002.github.io/legado-ios/#siboot)。
 - **AltStore Classic / SideStore / LiveContainer 应用源**：在 iOS 设备上点击上方按钮一键添加，或在客户端「Sources → +」中手动添加源地址，后续发版可直接获取更新：
   ```text
   https://raw.githubusercontent.com/hcx1002/legado-ios/main/docs/altstore.json
