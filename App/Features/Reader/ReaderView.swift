@@ -64,6 +64,7 @@ struct ReaderView: View {
     @State private var runningInteractiveImageJS = false
     @State private var interactiveImageError: String?
     @State private var copyTextTarget: ReaderCopyTextTarget?
+    @State private var quickReplaceTarget: ReaderQuickReplaceTarget?
     @State private var copyToastMessage: String?
     @State private var copyToastTask: Task<Void, Never>?
     @State private var isExecutingPayAction = false
@@ -414,9 +415,33 @@ struct ReaderView: View {
             EPUBIllustrationsView(book: book, chapter: chapter)
         }
         .sheet(item: $copyTextTarget) { target in
-            ReaderTextCopySheet(target: target) { _ in
-                showCopyToast("已复制到剪贴板")
+            ReaderTextCopySheet(
+                target: target,
+                onCopied: { _ in showCopyToast("已复制到剪贴板") },
+                onAddReplaceRule: { selected, isTitle in
+                    copyTextTarget = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                        quickReplaceTarget = ReaderQuickReplaceTarget(text: selected, isTitle: isTitle)
+                    }
+                }
+            )
+        }
+        .sheet(item: $quickReplaceTarget) { target in
+            ReaderQuickReplaceSheet(
+                target: target,
+                book: model.book,
+                chapterTitle: model.title,
+                chapterContent: model.content,
+                usesReplaceRulesForBook: model.usesReplaceRules
+            ) { _ in
+                stopSpeechForContentChange()
+                if !model.usesReplaceRules {
+                    let updatedBook = model.enableReplaceRules(position: readerPosition)
+                    saveReaderSetting(updatedBook) { $0.useReplaceRule = true }
+                }
+                showCopyToast("已加入净化规则")
             }
+            .environmentObject(replaceRules)
         }
         .alert("评论加载提示", isPresented: Binding(
             get: { interactiveImageError != nil },
@@ -453,11 +478,14 @@ struct ReaderView: View {
         .background {
             ReaderVolumeKeyMonitor(
                 isEnabled: volumeKeyPage
+                    && scenePhase == .active
                     && !speech.isSpeaking
                     && activeSheet == nil
                     && !showsTableOfContents
                     && chapterCommentsTarget == nil
                     && sourceSwitchBook == nil
+                    && copyTextTarget == nil
+                    && quickReplaceTarget == nil
                     && !model.hasImageContent
             ) { direction in
                 if showsReaderMenu { showsReaderMenu = false }
@@ -469,7 +497,11 @@ struct ReaderView: View {
 
     private var readerLoadingTasks: some View {
         Color.clear
-        .onChange(of: replaceRules.rules) { rules in model.replaceReadingRules(rules, at: readerPosition) }
+        .onChange(of: replaceRules.rules) { rules in
+            if model.replaceReadingRules(rules, at: readerPosition) {
+                stopSpeechForContentChange()
+            }
+        }
         .task(id: model.chapterLoadGeneration) {
             isWaitingForNextChapter = false
             isWaitingForPreviousChapter = false
@@ -878,9 +910,9 @@ struct ReaderView: View {
                 },
                 onRetainChapters: { model.retainContinuousChapters($0) },
                 onOpenComments: openChapterComments,
-                onLongPressText: { text in
+                onLongPressText: { text, isTitle in
                     showsReaderMenu = false
-                    copyTextTarget = ReaderCopyTextTarget(text: text)
+                    copyTextTarget = ReaderCopyTextTarget(text: text, isTitle: isTitle)
                 }
             )
         } else {
@@ -1001,7 +1033,11 @@ struct ReaderView: View {
             imageSource: model.activeSource,
             imageBook: model.book,
             imageChapter: model.currentChapter,
-            onCopyText: { _ in showCopyToast("已复制到剪贴板") }
+            onCopyText: { _ in showCopyToast("已复制到剪贴板") },
+            onAddReplaceRule: { text, isTitle in
+                showsReaderMenu = false
+                quickReplaceTarget = ReaderQuickReplaceTarget(text: text, isTitle: isTitle)
+            }
         )
     }
 
@@ -1087,6 +1123,8 @@ struct ReaderView: View {
             || activeSheet != nil
             || chapterCommentsTarget != nil
             || illustrationChapter != nil
+            || copyTextTarget != nil
+            || quickReplaceTarget != nil
     }
 
 
@@ -1981,6 +2019,16 @@ struct ReaderView: View {
                             Text(mode.title).tag(mode.rawValue)
                         }
                     }
+                    Toggle("净化规则", isOn: Binding(
+                        get: { model.usesReplaceRules },
+                        set: { value in
+                            guard value != model.usesReplaceRules else { return }
+                            stopSpeechForContentChange()
+                            let updatedBook = model.toggleReplaceRules(position: readerPosition)
+                            saveReaderSetting(updatedBook) { $0.useReplaceRule = value }
+                        }
+                    ))
+                    .accessibilityIdentifier("readerReplaceRuleToggle")
                     Button("本章生效净化规则（\(model.effectiveReplaceRuleIDs.count)）") {
                         activeSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { activeSheet = .effectiveReplaces }
@@ -2407,11 +2455,27 @@ struct ReaderView: View {
         let matchedRules = replaceRules.rules.filter { effectiveIDs.contains($0.id) }
         return ReadingNavigationStack {
             List {
+                if !model.usesReplaceRules {
+                    Section {
+                        HStack {
+                            Text("本书当前已关闭净化规则")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("开启") {
+                                stopSpeechForContentChange()
+                                let updatedBook = model.enableReplaceRules(position: readerPosition)
+                                saveReaderSetting(updatedBook) { $0.useReplaceRule = true }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                    }
+                }
                 if matchedRules.isEmpty {
                     ReadingUnavailableView(
                         "本章无生效净化规则",
                         systemImage: "text.badge.checkmark",
-                        description: Text("当前章节没有命中任何已启用的替换净化规则。")
+                        description: Text("阅读时可长按正文选择广告文字，点击「净化」快速加入净化规则。")
                     )
                 } else {
                     ForEach(matchedRules) { rule in
@@ -2430,7 +2494,6 @@ struct ReaderView: View {
                                 set: { enabled in
                                     Task {
                                         await replaceRules.setEnabled(enabled, for: rule.id)
-                                        await model.load(rules: replaceRules.rules)
                                     }
                                 }
                             ))

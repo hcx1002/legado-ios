@@ -177,76 +177,70 @@ private struct BookshelfView: View {
 
     private var displayedBooks: [Book] { library.books(in: selectedGroup, defaultSort: bookshelfSort) }
 
-    private var recentBook: Book? {
-        displayedBooks
-            .filter(BookReadingPresentation.hasStarted)
-            .max(by: { $0.durChapterTime < $1.durChapterTime })
-    }
-
     var body: some View {
         let books = displayedBooks
-        let recentID = books
+        let latestRead = books
             .filter(BookReadingPresentation.hasStarted)
-            .max(by: { $0.durChapterTime < $1.durChapterTime })?.id
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ReadingPageHeader(title: "书架", subtitle: "阅读，让时间有了形状") {
-                        NavigationLink { SearchView() } label: {
-                            ReadingToolbarIcon(systemName: "magnifyingglass")
+            .max(by: { $0.durChapterTime < $1.durChapterTime })
+        let recentID = latestRead?.id
+        ScrollView {
+            VStack(spacing: 0) {
+                ReadingPageHeader(title: "书架", subtitle: "阅读，让时间有了形状") {
+                    NavigationLink { SearchView() } label: {
+                        ReadingToolbarIcon(systemName: "magnifyingglass")
+                    }
+                    .accessibilityLabel("搜索")
+                    bookshelfMenu(displayedCount: books.count)
+                }
+                if !library.books.isEmpty && library.visibleGroups.count > 1 {
+                    bookshelfGroups.padding(.bottom, 18)
+                }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if books.isEmpty {
+                        if library.hasLoaded {
+                            EmptyBookshelfHero { showsLocalImporter = true }
+                                .padding(.top, 24)
                         }
-                        .accessibilityLabel("搜索")
-                        bookshelfMenu(displayedCount: books.count)
-                    }
-                    if !library.books.isEmpty && library.visibleGroups.count > 1 {
-                        bookshelfGroups.padding(.bottom, 18)
-                    }
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if books.isEmpty {
-                            if library.hasLoaded {
-                                EmptyBookshelfHero { showsLocalImporter = true }
-                                    .padding(.top, min(56, max(16, geometry.size.height * 0.05)))
+                    } else {
+                        bookshelfSummary(count: books.count)
+                        if bookshelfLayout.hasPrefix("grid") {
+                            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: gridColumnCount <= 2 ? 18 : 14) {
+                                ForEach(books) { book in
+                                    BookshelfBookLink(
+                                        book: book,
+                                        source: sources.source(for: book.origin),
+                                        compact: false,
+                                        grid: true,
+                                        columnCount: gridColumnCount,
+                                        isRecent: book.id == recentID
+                                    ) { open(book) }
+                                }
                             }
                         } else {
-                            bookshelfSummary(count: books.count)
-                            if bookshelfLayout.hasPrefix("grid") {
-                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: gridColumnCount <= 2 ? 18 : 14) {
-                                    ForEach(books) { book in
-                                        BookshelfBookLink(
-                                            book: book,
-                                            source: sources.source(for: book.origin),
-                                            compact: false,
-                                            grid: true,
-                                            columnCount: gridColumnCount,
-                                            isRecent: book.id == recentID
-                                        ) { open(book) }
-                                    }
-                                }
-                            } else {
-                                LazyVStack(spacing: bookshelfLayout == "compact" ? 10 : 12) {
-                                    ForEach(books) { book in
-                                        BookshelfBookLink(
-                                            book: book,
-                                            source: sources.source(for: book.origin),
-                                            compact: bookshelfLayout == "compact",
-                                            grid: false,
-                                            columnCount: 1,
-                                            isRecent: book.id == recentID
-                                        ) { open(book) }
-                                    }
+                            LazyVStack(spacing: bookshelfLayout == "compact" ? 8 : 10) {
+                                ForEach(books) { book in
+                                    BookshelfBookLink(
+                                        book: book,
+                                        source: sources.source(for: book.origin),
+                                        compact: bookshelfLayout == "compact",
+                                        grid: false,
+                                        columnCount: 1,
+                                        isRecent: book.id == recentID
+                                    ) { open(book) }
                                 }
                             }
                         }
                     }
-                    .padding(.horizontal, bookshelfLayout.hasPrefix("grid") ? 20 : 18)
-                    .padding(.bottom, 32)
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, bookshelfLayout.hasPrefix("grid") ? 20 : 18)
+                .padding(.bottom, 32)
             }
+            .frame(maxWidth: .infinity)
         }
-        .background {
-            ReadingGlassCanvasBackdrop()
+        .bookshelfRefreshable(enabled: selectedGroup.enableRefresh) {
+            await library.refreshShelf(sources: sources.sources, group: selectedGroup)
         }
+        .background(ReadingTheme.canvas.ignoresSafeArea())
         .navigationBarHidden(true)
         .readingNavigationDestination(isPresented: Binding(
             get: { readerDestination != nil }, set: { if !$0 { readerDestination = nil } }
@@ -258,9 +252,9 @@ private struct BookshelfView: View {
             }
         }
         .onDisappear { opening?.cancel(); warmedReader = nil }
-        .task(id: recentBook) {
+        .task(id: latestRead) {
             warmedReader = nil
-            guard let book = recentBook, book.origin != "local",
+            guard let book = latestRead, book.origin != "local",
                   let source = sources.source(for: book.origin),
                   !ProcessInfo.processInfo.arguments.contains("-uiDemo") else { return }
             let chapters = await library.updateCoordinator.storedChapters(bookURL: book.bookUrl)
@@ -268,10 +262,6 @@ private struct BookshelfView: View {
             let reader = await ReaderViewModel.cachedOpening(book: restored, chapters: chapters, source: source,
                                                              rules: replaceRules.rules, speculative: true)
             if !Task.isCancelled, reader.hasLoadedCurrentChapter { warmedReader = reader }
-        }
-        .refreshable {
-            guard selectedGroup.enableRefresh else { return }
-            await library.checkForUpdates(sources: sources.sources, group: selectedGroup)
         }
         .readingLocalBookFileImporter(isPresented: $showsLocalImporter) { files in
             pendingLocalFiles = files
@@ -341,8 +331,7 @@ private struct BookshelfView: View {
     }
 
     private func bookshelfSummary(count: Int) -> some View {
-        let isDark = colorScheme == .dark
-        return HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(selectedGroupID == BookGroup.idAll ? "全部书籍" : selectedGroup.groupName)
                     .font(.title3.bold())
@@ -353,27 +342,17 @@ private struct BookshelfView: View {
                     .foregroundStyle(ReadingTheme.secondaryInk)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3.5)
-                    .background(
-                        isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.76),
-                        in: Capsule()
-                    )
-                    .overlay {
-                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.16 : 0.72), lineWidth: 0.75)
-                    }
+                    .background(ReadingTheme.groupedCanvas, in: Capsule())
             }
             Spacer()
             HStack(spacing: 3) {
                 Button { bookshelfLayout = "grid3" } label: {
                     Image(systemName: "square.grid.2x2.fill")
                         .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.accent : ReadingTheme.secondaryInk)
-                        .frame(width: 40, height: 34)
+                        .frame(width: 40, height: 32)
                         .background {
                             if bookshelfLayout.hasPrefix("grid") {
-                                Capsule()
-                                    .fill(isDark ? Color.white.opacity(0.16) : Color.white)
-                                    .overlay {
-                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.24 : 0.90), lineWidth: 0.75)
-                                    }
+                                Capsule().fill(ReadingTheme.surface)
                             }
                         }
                 }
@@ -382,14 +361,10 @@ private struct BookshelfView: View {
                 Button { bookshelfLayout = "list" } label: {
                     Image(systemName: "list.bullet")
                         .foregroundStyle(bookshelfLayout.hasPrefix("grid") ? ReadingTheme.secondaryInk : ReadingTheme.accent)
-                        .frame(width: 40, height: 34)
+                        .frame(width: 40, height: 32)
                         .background {
                             if !bookshelfLayout.hasPrefix("grid") {
-                                Capsule()
-                                    .fill(isDark ? Color.white.opacity(0.16) : Color.white)
-                                    .overlay {
-                                        Capsule().strokeBorder(Color.white.opacity(isDark ? 0.24 : 0.90), lineWidth: 0.75)
-                                    }
+                                Capsule().fill(ReadingTheme.surface)
                             }
                         }
                 }
@@ -397,18 +372,10 @@ private struct BookshelfView: View {
                 .accessibilityAddTraits(bookshelfLayout.hasPrefix("grid") ? [] : .isSelected)
             }
             .font(.system(size: 15, weight: .medium))
-            .padding(3.5)
-            .background {
-                Capsule()
-                    .fill(isDark ? Color(red: 0.12, green: 0.14, blue: 0.19) : Color.white.opacity(0.72))
-                    .shadow(color: .black.opacity(isDark ? 0.22 : 0.05), radius: 5, x: 0, y: 2)
-            }
+            .padding(3)
+            .background(ReadingTheme.groupedCanvas, in: Capsule())
             .overlay {
-                Capsule()
-                    .strokeBorder(
-                        Color.white.opacity(isDark ? 0.18 : 0.85),
-                        lineWidth: 0.85
-                    )
+                Capsule().strokeBorder(ReadingTheme.separator.opacity(0.75), lineWidth: 0.5)
             }
             .buttonStyle(.plain)
         }
@@ -419,11 +386,11 @@ private struct BookshelfView: View {
     @ViewBuilder
     private func bookshelfMenu(displayedCount: Int) -> some View {
         if library.isCheckingUpdates {
-            ProgressView().controlSize(.small).frame(width: 44, height: 44)
+            ProgressView().controlSize(.small).frame(width: 42, height: 42)
         } else {
             Menu {
                 Button("更新目录", systemImage: "arrow.clockwise") {
-                    Task { await library.checkForUpdates(sources: sources.sources, group: selectedGroup) }
+                    Task { await library.refreshShelf(sources: sources.sources, group: selectedGroup) }
                 }
                 Button("本地书", systemImage: "plus") { showsLocalImporter = true }
                 Button("书架管理", systemImage: "checklist") { showsBookshelfManage = true }
@@ -468,42 +435,31 @@ private struct BookshelfView: View {
     }
 
     private var bookshelfGroups: some View {
-        let isDark = colorScheme == .dark
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
                 ForEach(library.visibleGroups) { group in
                     let isSelected = selectedGroupID == group.id
                     Button(group.groupName) { selectedGroupID = group.id }
                         .font(.subheadline.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? ReadingTheme.ink : ReadingTheme.secondaryInk)
-                        .padding(.horizontal, 15)
-                        .frame(minHeight: 36)
-                        .background {
-                            Capsule()
-                                .fill(
-                                    isSelected
-                                        ? (isDark ? Color(red: 0.17, green: 0.19, blue: 0.26) : Color.white)
-                                        : (isDark ? Color.white.opacity(0.06) : Color.white.opacity(0.50))
-                                )
-                                .shadow(
-                                    color: isSelected ? .black.opacity(isDark ? 0.22 : 0.06) : .clear,
-                                    radius: 5,
-                                    x: 0,
-                                    y: 2
-                                )
-                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 34)
+                        .background(
+                            isSelected ? ReadingTheme.surface : ReadingTheme.groupedCanvas,
+                            in: Capsule()
+                        )
                         .overlay {
                             Capsule()
                                 .strokeBorder(
-                                    Color.white.opacity(isSelected ? (isDark ? 0.24 : 0.90) : (isDark ? 0.10 : 0.45)),
-                                    lineWidth: isSelected ? 1.0 : 0.7
+                                    isSelected ? ReadingTheme.separator : Color.clear,
+                                    lineWidth: 0.5
                                 )
                         }
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
         }
     }
 
@@ -524,6 +480,17 @@ private struct BookshelfView: View {
         } label: {
             if bookshelfLayout == value { Label(title, systemImage: "checkmark") }
             else { Text(title) }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func bookshelfRefreshable(enabled: Bool, action: @escaping @Sendable () async -> Void) -> some View {
+        if enabled {
+            refreshable(action: action)
+        } else {
+            self
         }
     }
 }
@@ -842,21 +809,12 @@ private struct EmptyBookshelfHero: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                if colorScheme == .light {
-                    Ellipse()
-                        .fill(ReadingTheme.prismGradient.opacity(0.16))
-                        .frame(width: 148, height: 34)
-                        .blur(radius: 18)
-                        .offset(y: 38)
-                }
-                Image("BookshelfEmptyArtwork")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 184, height: 122)
-                    .opacity(colorScheme == .dark ? 0.88 : 1)
-            }
-            .accessibilityHidden(true)
+            Image("BookshelfEmptyArtwork")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 184, height: 122)
+                .opacity(colorScheme == .dark ? 0.88 : 1)
+                .accessibilityHidden(true)
             Text("书架还是空的")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(ReadingTheme.ink)
@@ -881,10 +839,6 @@ private struct EmptyBookshelfHero: View {
                 .padding(.vertical, 14)
                 .frame(minWidth: 176, minHeight: 46)
                 .background(ReadingTheme.accentFill, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
-                }
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 10, x: 0, y: 4)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -896,12 +850,9 @@ private struct EmptyBookshelfHero: View {
                     .foregroundStyle(ReadingTheme.ink)
                     .padding(.horizontal, 26)
                     .frame(minWidth: 140, minHeight: 44)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(ReadingTheme.groupedCanvas, in: Capsule())
                     .overlay {
-                        Capsule().fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.38))
-                    }
-                    .overlay {
-                        Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.85), lineWidth: 0.9)
+                        Capsule().strokeBorder(ReadingTheme.separator, lineWidth: 0.5)
                     }
                     .contentShape(Capsule())
             }
@@ -910,9 +861,9 @@ private struct EmptyBookshelfHero: View {
             .padding(.top, 12)
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 34)
+        .padding(.vertical, 32)
         .frame(maxWidth: .infinity)
-        .readingFrostedGlass(cornerRadius: 26, prismRim: false, layered: true)
+        .readingFrostedGlass(cornerRadius: 20)
         .padding(.bottom, 24)
     }
 }
@@ -1034,9 +985,9 @@ private struct BookshelfRow: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, compact ? 10 : 13)
-        .readingFrostedGlass(cornerRadius: compact ? 16 : 20, prismRim: false, layered: !compact)
-        .contentShape(RoundedRectangle(cornerRadius: compact ? 16 : 20, style: .continuous))
+        .padding(.vertical, compact ? 10 : 12)
+        .readingFrostedGlass(cornerRadius: compact ? 12 : 16)
+        .contentShape(RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityValue(book.latestChapterTitle.map { "最新章节：\($0)" } ?? "")
     }
@@ -1176,13 +1127,13 @@ struct SearchView: View {
 
     private var discoveryPrompt: some View {
         Button { searchIsPresented = true } label: {
-            ReadingSoftCard(prismRim: true) {
+            ReadingSoftCard {
                 HStack(alignment: .center, spacing: 14) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(ReadingTheme.accent)
                         .frame(width: 42, height: 42)
-                        .background(ReadingTheme.prismLavender.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .background(ReadingTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
                         Text("搜索书名或作者")
                             .font(.headline.weight(.medium))
@@ -1370,7 +1321,7 @@ struct SearchView: View {
             .padding(.top, 10)
         }
         .padding(16)
-        .readingFrostedGlass(cornerRadius: 18)
+        .readingFrostedGlass(cornerRadius: 16)
     }
 
     private var searchHistoryView: some View {
@@ -1623,63 +1574,43 @@ private struct SearchBookRow: View {
 }
 
 private struct SettingsView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("themeMode") private var themeMode = "0"
     @ScaledMetric(relativeTo: .body) private var rowHeight = 52
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    profileHeader(topInset: geometry.safeAreaInsets.top)
-                    LazyVStack(alignment: .leading, spacing: 24) {
-                        appCard
-                        readingSection
-                        rulesSection
-                        settingSection("文件与存储") {
-                            settingLink("Web 服务（电脑看书/传书）", icon: "desktopcomputer") {
-                                WebServiceView()
-                            }
-                            settingLink("备份与恢复", icon: "icloud.and.arrow.up") {
-                                BackupSyncView()
-                            }
-                            settingLink("远程书库", icon: "books.vertical") {
-                                RemoteBookView()
-                            }
-                            settingLink("文件管理", icon: "folder", showsSeparator: false) {
-                                FileManagementView()
-                            }
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                profileHeader
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    appCard
+                    readingSection
+                    rulesSection
+                    settingSection("文件与存储") {
+                        settingLink("Web 服务（电脑看书/传书）", icon: "desktopcomputer") {
+                            WebServiceView()
                         }
-                        supportSection
+                        settingLink("备份与恢复", icon: "icloud.and.arrow.up") {
+                            BackupSyncView()
+                        }
+                        settingLink("远程书库", icon: "books.vertical") {
+                            RemoteBookView()
+                        }
+                        settingLink("文件管理", icon: "folder", showsSeparator: false) {
+                            FileManagementView()
+                        }
                     }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 32)
+                    supportSection
                 }
-                .background(alignment: .top) {
-                    Image("ProfileHeader")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.safeAreaInsets.top + 166)
-                        .clipped()
-                        .overlay(alignment: .bottom) {
-                            LinearGradient(
-                                colors: [ProfileTheme.canvas.opacity(0), ProfileTheme.canvas],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                            .frame(height: 54)
-                        }
-                        .accessibilityHidden(true)
-                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
             }
-            .background(ProfileTheme.canvas)
-            .ignoresSafeArea(.container, edges: .top)
-            .accessibilityIdentifier("profile.scroll")
         }
-        .background(ProfileTheme.canvas)
+        .background(ProfileTheme.canvas.ignoresSafeArea())
+        .accessibilityIdentifier("profile.scroll")
         .navigationBarHidden(true)
     }
 
-    private func profileHeader(topInset: CGFloat) -> some View {
+    private var profileHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("我的")
                 .font(.largeTitle.bold())
@@ -1690,9 +1621,9 @@ private struct SettingsView: View {
                 .foregroundStyle(ProfileTheme.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 28)
-        .padding(.top, topInset + 42)
-        .padding(.bottom, 34)
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
     }
 
     private var appCard: some View {
@@ -1703,15 +1634,14 @@ private struct SettingsView: View {
                 Image("BrandIcon")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 60, height: 60)
-                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .strokeBorder(ReadingTheme.prismBorderGradient, lineWidth: 0.75)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(ReadingTheme.separator.opacity(0.6), lineWidth: 0.5)
                     }
-                    .shadow(color: ReadingTheme.prismLavender.opacity(colorScheme == .dark ? 0.22 : 0.16), radius: 8, x: 0, y: 4)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(AppIdentity.name)
                         .font(.headline)
                         .foregroundStyle(ProfileTheme.ink)
@@ -1724,14 +1654,12 @@ private struct SettingsView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(ProfileTheme.ink.opacity(0.75))
-                    .frame(width: 28, height: 28)
-                    .background(ReadingTheme.accentSoft.opacity(0.85), in: Circle())
+                    .foregroundStyle(ProfileTheme.secondary.opacity(0.7))
                     .accessibilityHidden(true)
             }
             .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
-            .readingFrostedGlass(cornerRadius: 20, prismRim: false, layered: true)
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+            .readingFrostedGlass(cornerRadius: 16)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -1809,7 +1737,7 @@ private struct SettingsView: View {
                 .padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0, content: content)
-                .readingFrostedGlass(cornerRadius: 20)
+                .readingFrostedGlass(cornerRadius: 16)
         }
     }
 
@@ -1903,75 +1831,9 @@ private struct ProfileSettingIcon: View {
     let systemName: String
 
     var body: some View {
-        Group {
-            if systemName == "textformat.size" {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("A").font(.system(size: 24, weight: .light)).foregroundStyle(ProfileTheme.ink)
-                    Text("A").font(.system(size: 13, weight: .medium)).foregroundStyle(ProfileTheme.detail)
-                }
-            } else if ["circle.lefthalf.filled", "waveform", "bookmark", "clock", "globe"].contains(systemName) {
-                Canvas { context, size in
-                    context.scaleBy(x: size.width / 24, y: size.height / 24)
-                    draw(in: &context)
-                }
-                .frame(width: 22, height: 22)
-            } else {
-                Image(systemName: systemName)
-                    .font(.system(size: 20, weight: .regular))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(ProfileTheme.ink, ProfileTheme.detail)
-            }
-        }
-    }
-
-    private func draw(in context: inout GraphicsContext) {
-        let stroke = StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
-        let circle = Path(ellipseIn: CGRect(x: 2.5, y: 2.5, width: 19, height: 19))
-        switch systemName {
-        case "circle.lefthalf.filled":
-            var half = Path()
-            half.addArc(center: CGPoint(x: 12, y: 12), radius: 9.5, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
-            half.closeSubpath()
-            context.fill(half, with: .color(ProfileTheme.ink))
-            context.stroke(circle, with: .color(ProfileTheme.ink), style: stroke)
-            var edge = Path()
-            edge.addArc(center: CGPoint(x: 12, y: 12), radius: 10.2, startAngle: .degrees(105), endAngle: .degrees(255), clockwise: false)
-            context.stroke(edge, with: .color(ProfileTheme.detail), style: StrokeStyle(lineWidth: 1, lineCap: .round))
-        case "waveform":
-            for (index, height) in [4.0, 12.0, 21.0, 14.0, 5.0].enumerated() {
-                let bar = CGRect(x: 2 + Double(index) * 4.4, y: (24 - height) / 2, width: 2.4, height: height)
-                context.fill(Path(roundedRect: bar, cornerRadius: 1.2), with: .color(index > 2 ? ProfileTheme.detail : ProfileTheme.ink))
-            }
-        case "bookmark":
-            var bookmark = Path()
-            bookmark.move(to: CGPoint(x: 5, y: 21))
-            bookmark.addLine(to: CGPoint(x: 5, y: 4))
-            bookmark.addQuadCurve(to: CGPoint(x: 7, y: 2), control: CGPoint(x: 5, y: 2))
-            bookmark.addLine(to: CGPoint(x: 17, y: 2))
-            bookmark.addQuadCurve(to: CGPoint(x: 19, y: 4), control: CGPoint(x: 19, y: 2))
-            bookmark.addLine(to: CGPoint(x: 19, y: 21))
-            bookmark.addLine(to: CGPoint(x: 12, y: 16))
-            bookmark.closeSubpath()
-            context.stroke(bookmark, with: .color(ProfileTheme.detail), style: stroke)
-        case "clock":
-            context.stroke(circle, with: .color(ProfileTheme.ink), style: stroke)
-            var hands = Path()
-            hands.move(to: CGPoint(x: 12, y: 6))
-            hands.addLine(to: CGPoint(x: 12, y: 12))
-            hands.addLine(to: CGPoint(x: 16, y: 15))
-            context.stroke(hands, with: .color(ProfileTheme.detail), style: stroke)
-        case "globe":
-            let meridian = Path(ellipseIn: CGRect(x: 7.5, y: 2.5, width: 9, height: 19))
-            context.stroke(meridian, with: .color(ProfileTheme.detail), style: stroke)
-            var parallels = Path()
-            for y in [7.0, 17.0] {
-                parallels.move(to: CGPoint(x: 4, y: y))
-                parallels.addQuadCurve(to: CGPoint(x: 20, y: y), control: CGPoint(x: 12, y: 12))
-            }
-            context.stroke(parallels, with: .color(ProfileTheme.detail), style: stroke)
-            context.stroke(circle, with: .color(ProfileTheme.ink), style: stroke)
-        default: break
-        }
+        Image(systemName: systemName)
+            .font(.system(size: 19, weight: .regular))
+            .foregroundStyle(ProfileTheme.ink)
     }
 }
 
@@ -2098,10 +1960,14 @@ private struct AllBookmarksView: View {
         return output
     }
 
-    private func exportFilename(extension value: String) -> String {
+    private static let exportDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyMMddHHmmss"
-        return "bookmark-\(formatter.string(from: Date())).\(value)"
+        return formatter
+    }()
+
+    private func exportFilename(extension value: String) -> String {
+        "bookmark-\(Self.exportDateFormatter.string(from: Date())).\(value)"
     }
 }
 

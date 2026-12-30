@@ -91,6 +91,7 @@ final class BookLibraryModel: ObservableObject {
     private var persistedGroups: [BookGroup] = []
     private var deletingGroupIDs: Set<Int64> = []
     private var sourceSwitchSaveTask: Task<Bool, Never>?
+    private var activeUpdateTask: Task<Void, Never>?
     private var loadGeneration = 0
     private let webDAVProgressSyncEnabled: Bool
     private var webDAVUploadTasks: [String: Task<Void, Never>] = [:]
@@ -422,6 +423,22 @@ final class BookLibraryModel: ObservableObject {
         }
     }
 
+    /// Runs shelf updates in a library-owned task so SwiftUI's `ScrollView.refreshable`
+    /// cancelling its gesture task on release or re-render does not abort the refresh.
+    func refreshShelf(sources: [BookSource], onlyRead: Bool = false, group: BookGroup? = nil) async {
+        if let activeUpdateTask {
+            await activeUpdateTask.value
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.activeUpdateTask = nil }
+            await self.checkForUpdates(sources: sources, onlyRead: onlyRead, group: group)
+        }
+        activeUpdateTask = task
+        await task.value
+    }
+
     func checkForUpdates(sources: [BookSource], onlyRead: Bool = false, group: BookGroup? = nil) async {
         await waitForSourceSwitch()
         guard !isCheckingUpdates else { return }
@@ -496,7 +513,7 @@ final class BookLibraryModel: ObservableObject {
             catch { errorMessage = error.localizedDescription; return false }
             guard !Task.isCancelled else { return false }
             var updated = books
-            updated[index] = merger.merge(book: prepared, oldChapters: [], newChapters: report.chapters,
+            updated[index] = merger.merge(book: prepared, oldChapters: oldChapters, newChapters: report.chapters,
                                            now: report.book.lastCheckTime).book
             let replacement = updated[index]
             let snapshot = updated

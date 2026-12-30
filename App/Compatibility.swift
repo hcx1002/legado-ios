@@ -362,11 +362,7 @@ extension View {
     @ViewBuilder
     func readingTabBarBackground() -> some View {
         if #available(iOS 16.0, *), !ReadingCompatibility.usesLegacyUI {
-            if UserDefaults.standard.string(forKey: "themeMode") == "3" {
-                toolbarBackground(ReadingTheme.canvas, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
-            } else {
-                toolbarBackground(.ultraThinMaterial, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
-            }
+            toolbarBackground(ReadingTheme.canvas, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
         } else {
             background(ReadingUIKitConfiguration { controller in
                 let appearance = UITabBarAppearance()

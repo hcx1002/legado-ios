@@ -18,6 +18,7 @@ final class ExploreSourceViewModel: ObservableObject {
     @Published private(set) var kinds: [ExploreKind] = []
     @Published private(set) var kindSections: [ExploreKindSection] = []
     @Published private(set) var interactiveControls: [ExploreKind] = []
+    @Published private(set) var emptyNotice: String?
     @Published var controlValues: [String: String] = [:]
     @Published private(set) var controlLabels: [String: String] = [:]
     @Published private(set) var isExecutingControlAction = false
@@ -36,6 +37,14 @@ final class ExploreSourceViewModel: ObservableObject {
     private var generation = UUID()
     private var paginationTask: Task<Void, Never>?
     private var textActionTasks: [String: Task<Void, Never>] = [:]
+    private var lastControlDefaults: [String: String] = [:]
+    private var activeControlActionCount = 0
+    private var pendingFilterReload = false
+
+    private var hasDynamicExploreRule: Bool {
+        let trimmed = source.exploreUrl?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return trimmed.hasPrefix("@js:") || trimmed.hasPrefix("<js>")
+    }
 
     init(source: BookSource, service: BookExploreService = .init(), demoBooks: [SearchBook]? = nil) {
         self.source = source
@@ -54,7 +63,9 @@ final class ExploreSourceViewModel: ObservableObject {
         await reload()
     }
 
-    func reload() async {
+    func reload(fromFilterChange: Bool = false) async {
+        let resetUtilitySelection = fromFilterChange || activeControlActionCount > 0 || pendingFilterReload
+        pendingFilterReload = false
         let requestID = beginRequest()
         let previousSelected = selectedKind
         books = []
@@ -66,24 +77,43 @@ final class ExploreSourceViewModel: ObservableObject {
         let report = await service.kinds(for: source)
         guard generation == requestID else { return }
         guard !Task.isCancelled else { state = .idle; return }
-        interactiveControls = report.kinds.filter(\.isInteractiveControl)
+        let fetchedControls = report.kinds.filter(\.isInteractiveControl)
+        let hasKindError = report.diagnostics.contains(where: { $0.severity == .error })
+        // Keep existing filter controls if a transient error returned an empty
+        // explore list so the user can always switch routes/platforms to recover.
+        if !fetchedControls.isEmpty || !hasKindError || interactiveControls.isEmpty {
+            interactiveControls = fetchedControls
+        }
         kindSections = Self.buildKindSections(from: report.kinds)
         kinds = kindSections.flatMap(\.kinds)
+        emptyNotice = Self.extractEmptyNotice(from: report.kinds)
         diagnostics = report.diagnostics
-        seedControlDefaults(for: interactiveControls)
+        syncControlValues(for: interactiveControls)
         await resolveControlLabels(for: interactiveControls)
         guard generation == requestID else { return }
-        let defaultKind = kinds.first(where: { !$0.isBrowserAction }) ?? kinds.first
-        let targetKind: ExploreKind? = if let previousSelected {
+        let firstDiscoveryKind = kinds.first(where: { !$0.isUtilityAction })
+        let fallbackKind: ExploreKind? = if firstDiscoveryKind != nil {
+            firstDiscoveryKind
+        } else if emptyNotice != nil || !interactiveControls.isEmpty {
+            // When the selected platform has no discovery categories (only
+            // utility entries like "个人中心" plus a notice such as
+            // "当前来源暂发现页未开发"), show the notice instead of hijacking
+            // the page into the user's cloud bookshelf.
+            nil
+        } else {
+            kinds.first(where: { !$0.isBrowserAction }) ?? kinds.first
+        }
+        let targetKind: ExploreKind? = if let previousSelected,
+                                          !(resetUtilitySelection && previousSelected.isUtilityAction) {
             kinds.first(where: { $0.id == previousSelected.id && !$0.isBrowserAction })
                 ?? kinds.first(where: { $0.title == previousSelected.title && !$0.isBrowserAction })
-                ?? defaultKind
+                ?? fallbackKind
         } else {
-            defaultKind
+            fallbackKind
         }
         guard let targetKind else {
             selectedKind = nil
-            state = diagnostics.contains(where: { $0.severity == .error }) ? .failed : .empty
+            state = hasKindError ? .failed : .empty
             return
         }
         if targetKind.isBrowserAction {
@@ -91,6 +121,10 @@ final class ExploreSourceViewModel: ObservableObject {
             return
         }
         await select(kind: targetKind)
+    }
+
+    func reloadFromJavaScriptRefresh() async {
+        await reload(fromFilterChange: activeControlActionCount > 0 || pendingFilterReload)
     }
 
     func value(for control: ExploreKind) -> String {
@@ -124,7 +158,7 @@ final class ExploreSourceViewModel: ObservableObject {
         interactiveControls.filter { isModified(control: $0) }.count
     }
 
-    func compactChipTitle(for control: ExploreKind) -> String {
+    func compactChipParts(for control: ExploreKind) -> (label: String?, value: String) {
         let labelText = label(for: control).trimmingCharacters(in: .whitespacesAndNewlines)
         switch control.normalizedType {
         case "select":
@@ -132,23 +166,33 @@ final class ExploreSourceViewModel: ObservableObject {
             if compact.isEmpty
                 || Self.genericDefaultValues.contains(compact.lowercased())
                 || compact == labelText {
-                return labelText.isEmpty ? compact : labelText
+                return (nil, labelText.isEmpty ? compact : labelText)
             }
-            if !labelText.isEmpty && compact.allSatisfy(\.isNumber) {
-                return "\(labelText) \(compact)"
+            if labelText.isEmpty {
+                return (nil, compact)
             }
-            return compact
+            return (labelText, compact)
         case "toggle":
             let current = Self.compactDisplayText(value(for: control))
-            return control.style?.layout_justifySelf == "right"
+            let combined = control.style?.layout_justifySelf == "right"
                 ? "\(labelText)\(current)"
                 : "\(current)\(labelText)"
+            return (nil, combined)
         case "text":
             let current = (controlValues[control.title] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return current.isEmpty ? labelText : current
+            if current.isEmpty { return (nil, labelText) }
+            return (labelText.isEmpty ? nil : labelText, current)
         default:
-            return labelText
+            return (nil, labelText)
         }
+    }
+
+    func compactChipTitle(for control: ExploreKind) -> String {
+        let parts = compactChipParts(for: control)
+        guard let prefix = parts.label, !prefix.isEmpty else {
+            return parts.value
+        }
+        return "\(prefix)：\(parts.value)"
     }
 
     func filteredKindSections(matching query: String) -> [ExploreKindSection] {
@@ -188,6 +232,7 @@ final class ExploreSourceViewModel: ObservableObject {
         var sections: [ExploreKindSection] = []
         var currentTitle: String?
         var currentItems: [ExploreKind] = []
+        var seenKindIDs = Set<String>()
 
         func flush() {
             guard !currentItems.isEmpty else { return }
@@ -199,7 +244,9 @@ final class ExploreSourceViewModel: ObservableObject {
         for kind in rawKinds {
             if kind.isInteractiveControl { continue }
             if kind.navigableURL != nil {
-                currentItems.append(kind)
+                if seenKindIDs.insert(kind.id).inserted {
+                    currentItems.append(kind)
+                }
             } else {
                 let heading = kind.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !heading.isEmpty {
@@ -210,6 +257,20 @@ final class ExploreSourceViewModel: ObservableObject {
         }
         flush()
         return sections
+    }
+
+    static func extractEmptyNotice(from rawKinds: [ExploreKind]) -> String? {
+        let notices = rawKinds.compactMap { kind -> String? in
+            guard !kind.isInteractiveControl, kind.navigableURL == nil else { return nil }
+            let text = kind.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text != "--", text != "-" else { return nil }
+            return text
+        }
+        guard !notices.isEmpty else { return nil }
+        if let informative = notices.last(where: { !$0.hasPrefix("当前为:") && !$0.hasPrefix("当前为：") }) {
+            return informative
+        }
+        return notices.last
     }
 
     func updateTextControl(_ control: ExploreKind, text: String) {
@@ -252,36 +313,72 @@ final class ExploreSourceViewModel: ObservableObject {
         guard let action = control.action?.trimmingCharacters(in: .whitespacesAndNewlines), !action.isEmpty else {
             return
         }
+        activeControlActionCount += 1
+        pendingFilterReload = true
         isExecutingControlAction = true
         controlActionError = nil
-        defer { isExecutingControlAction = false }
+        let sentInfoMap = controlValues
+        defer {
+            activeControlActionCount = max(0, activeControlActionCount - 1)
+            isExecutingControlAction = activeControlActionCount > 0
+        }
         do {
             let updated = try await service.executeControlAction(
                 source: source,
                 kind: control,
-                infoMap: controlValues
+                infoMap: sentInfoMap
             )
-            controlValues = updated
-            Self.persistInfoMap(updated, sourceID: source.bookSourceUrl)
+            // Merge only keys explicitly mutated by the action script so we
+            // don't clobber fresh defaults synchronized by a concurrent
+            // `java.refreshExplore()` reload.
+            var merged = controlValues
+            var changed = false
+            for (k, v) in updated where sentInfoMap[k] != v {
+                if merged[k] != v {
+                    merged[k] = v
+                    changed = true
+                }
+            }
+            if changed {
+                controlValues = merged
+                Self.persistInfoMap(merged, sourceID: source.bookSourceUrl)
+            }
         } catch {
+            pendingFilterReload = false
             controlActionError = error.localizedDescription
         }
     }
 
-    private func seedControlDefaults(for controls: [ExploreKind]) {
+    private func syncControlValues(for controls: [ExploreKind]) {
         var changed = false
+        let dynamicExplore = hasDynamicExploreRule
         for control in controls {
-            let existing = controlValues[control.title]
-            if existing == nil || existing?.isEmpty == true {
-                if let def = control.defaultValue, !def.isEmpty {
+            guard control.normalizedType == "select" || control.normalizedType == "toggle" else {
+                if controlValues[control.title] == nil, let def = control.defaultValue, !def.isEmpty {
                     controlValues[control.title] = def
                     changed = true
-                } else if let firstChar = control.nonEmptyChars.first,
-                          control.normalizedType == "select" || control.normalizedType == "toggle" {
+                }
+                continue
+            }
+            let options = control.nonEmptyChars
+            let rawDefault = control.defaultValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let existing = controlValues[control.title]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let previousDefault = lastControlDefaults[control.title]
+            let isInvalidChoice = !options.isEmpty && !existing.isEmpty && !options.contains(existing)
+
+            if !rawDefault.isEmpty,
+               existing.isEmpty || isInvalidChoice || dynamicExplore || previousDefault != rawDefault {
+                if controlValues[control.title] != rawDefault {
+                    controlValues[control.title] = rawDefault
+                    changed = true
+                }
+            } else if existing.isEmpty || isInvalidChoice {
+                if let firstChar = options.first, controlValues[control.title] != firstChar {
                     controlValues[control.title] = firstChar
                     changed = true
                 }
             }
+            lastControlDefaults[control.title] = rawDefault
         }
         if changed {
             Self.persistInfoMap(controlValues, sourceID: source.bookSourceUrl)

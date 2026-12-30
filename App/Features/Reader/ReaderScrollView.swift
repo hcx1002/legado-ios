@@ -12,7 +12,7 @@ struct ReaderScrollView: UIViewRepresentable {
     let onPositionChanged: (Int, Int) -> Void
     let onRetainChapters: (Set<Int>) -> Void
     let onOpenComments: (Int) -> Void
-    var onLongPressText: ((String) -> Void)? = nil
+    var onLongPressText: ((String, Bool) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -482,8 +482,9 @@ struct ReaderScrollView: UIViewRepresentable {
                 .replacingOccurrences(of: "\u{2009}", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleaned.isEmpty else { return }
+            let isTitle = charIndex < chapterLayout.bodyStart
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            onLongPressText(cleaned)
+            onLongPressText(cleaned, isTitle)
         }
 
         @objc private func step(_ link: CADisplayLink) {

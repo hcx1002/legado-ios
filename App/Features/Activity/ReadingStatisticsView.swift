@@ -8,28 +8,21 @@ struct ReadingStatisticsView: View {
     private var statistics: ReadingStatistics { activity.statistics }
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(spacing: 18) {
-                    header
-                    todayCard
-                    overviewGrid
-                    weeklyCard(chartHeight: max(96, min(148, geometry.size.height - 650)))
-                    historyLink
-                }
-                .frame(maxWidth: 640)
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(spacing: 16) {
+                header
+                todayCard
+                overviewGrid
+                weeklyCard(chartHeight: 132)
+                historyLink
             }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
-        .background {
-            ReadingTheme.canvas.ignoresSafeArea()
-                .overlay(alignment: .top) {
-                    ReadingAmbientHeaderBackdrop()
-                }
-        }
+        .background(ReadingTheme.canvas.ignoresSafeArea())
         .navigationBarHidden(true)
     }
 
@@ -71,40 +64,20 @@ struct ReadingStatisticsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(22)
         .background(alignment: .bottomTrailing) {
-            ZStack(alignment: .bottomTrailing) {
-                RadialGradient(
-                    colors: [ReadingTheme.prismLavender.opacity(0.18), ReadingTheme.prismSky.opacity(0.09), .clear],
-                    center: .bottomTrailing,
-                    startRadius: 8,
-                    endRadius: 150
-                )
-                .frame(width: 210, height: 140)
-                Image("StatisticsBookArtwork")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 158, height: 106)
-                    .opacity(0.68)
-                    .padding(.trailing, 10)
-            }
-            .accessibilityHidden(true)
+            Image("StatisticsBookArtwork")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 146, height: 98)
+                .opacity(0.55)
+                .padding(.trailing, 10)
+                .accessibilityHidden(true)
         }
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(ReadingTheme.obsidianHeroGradient)
-        }
+        .background(ReadingTheme.emphasisSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.1
-                )
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(ReadingTheme.separator.opacity(0.4), lineWidth: 0.5)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 8)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("statistics.todayCard")
     }
@@ -265,11 +238,15 @@ struct ReadingStatisticsView: View {
         return String(format: "%.1f时", hours)
     }
 
-    private func weekday(_ date: Date) -> String {
+    private static let weekdayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "EEE"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private func weekday(_ date: Date) -> String {
+        Self.weekdayFormatter.string(from: date)
     }
 
     private func duration(_ milliseconds: Int64, compact: Bool) -> String {

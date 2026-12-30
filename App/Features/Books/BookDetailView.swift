@@ -57,12 +57,7 @@ struct BookDetailView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
         }
-        .background {
-            ReadingTheme.canvas.ignoresSafeArea()
-                .overlay(alignment: .top) {
-                    ReadingAmbientHeaderBackdrop(height: 200)
-                }
-        }
+        .background(ReadingTheme.canvas.ignoresSafeArea())
         .navigationTitle("书籍详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -216,7 +211,7 @@ struct BookDetailView: View {
     }
 
     private var hero: some View {
-        ReadingSoftCard(prismRim: true, layered: true) {
+        ReadingSoftCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top, spacing: 18) {
                     BookCoverArtwork(

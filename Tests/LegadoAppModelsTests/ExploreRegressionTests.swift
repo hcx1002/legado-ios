@@ -137,15 +137,170 @@ struct ExploreRegressionTests {
         let wordCount = model.interactiveControls[1]
         let status = model.interactiveControls[2]
 
-        #expect(model.compactChipTitle(for: route) == "v5.langge.uk")
+        #expect(model.compactChipTitle(for: route) == "线路：v5.langge.uk")
         #expect(model.compactChipTitle(for: wordCount) == "字数")
         #expect(model.compactChipTitle(for: status) == "状态")
         #expect(model.activeFilterCount == 0)
 
         model.selectOption("100万以上", for: wordCount)
-        #expect(model.compactChipTitle(for: wordCount) == "100万以上")
+        #expect(model.compactChipTitle(for: wordCount) == "字数：100万以上")
         #expect(model.isModified(control: wordCount))
         #expect(model.activeFilterCount == 1)
+    }
+
+    @Test func utilityPersonalCenterKindIsSkippedOnInitialLoadAndFilterReload() async throws {
+        let transport = ControlledExploreTransport()
+        defer { Task { await transport.cancelAll() } }
+        var source = BookSource(bookSourceUrl: "https://explore-utility-\(UUID().uuidString).test", bookSourceName: "个人中心测试")
+        source.exploreUrl = """
+        [
+            {"title":"模式","type":"select","chars":["小说","漫画"],"default":"小说"},
+            {"title":"大灰狼个人中心","url":"/get_book_shelf"},
+            {"title":"登录番茄","url":"{{java.startBrowser(\\"https://fanqienovel.com/\\",\\"番茄登录\\");}}"},
+            {"title":"排行榜","url":""},
+            {"title":"推荐榜","url":"/rank?page={{page}}"},
+            {"title":"玄幻","url":"/xuanhuan?page={{page}}"}
+        ]
+        """
+        source.ruleExplore = .init(bookList: "$.books", name: "$.name", bookUrl: "$.url")
+        let model = ExploreSourceViewModel(source: source, service: .init(transport: transport, networkPolicy: .init()))
+
+        // Initial load should skip 大灰狼个人中心 and land on 推荐榜.
+        let loadTask = Task { await model.load() }
+        try await waitUntil { await transport.count == 1 }
+        try await transport.succeed(0, name: "rank-book")
+        await loadTask.value
+
+        #expect(model.selectedKind?.title == "推荐榜")
+        #expect(model.books.map(\.name) == ["rank-book"])
+
+        // User can still explicitly tap 大灰狼个人中心.
+        let profileKind = try #require(model.kinds.first(where: { $0.title == "大灰狼个人中心" }))
+        let selectProfile = Task { await model.select(kind: profileKind) }
+        try await waitUntil { await transport.count == 2 }
+        try await transport.succeed(1, name: "shelf-book")
+        await selectProfile.value
+        #expect(model.selectedKind?.title == "大灰狼个人中心")
+
+        // Regular pull-to-refresh keeps the manually selected 大灰狼个人中心.
+        let manualReload = Task { await model.reload() }
+        try await waitUntil { await transport.count == 3 }
+        try await transport.succeed(2, name: "shelf-book-2")
+        await manualReload.value
+        #expect(model.selectedKind?.title == "大灰狼个人中心")
+
+        // Filter-driven reload must NOT stay stuck on 大灰狼个人中心; it switches to 推荐榜.
+        let filterReload = Task { await model.reload(fromFilterChange: true) }
+        try await waitUntil { await transport.count == 4 }
+        try await transport.succeed(3, name: "rank-book-2")
+        await filterReload.value
+        #expect(model.selectedKind?.title == "推荐榜")
+        #expect(model.books.map(\.name) == ["rank-book-2"])
+    }
+
+    @Test func deduplicatesIdenticalExploreKindsAndSelectOptions() {
+        let control = ExploreKind(
+            title: "平台",
+            type: "select",
+            chars: ["全免漫画", "番茄", "漫画屋", "漫画屋", "", nil]
+        )
+        #expect(control.nonEmptyChars == ["全免漫画", "番茄", "漫画屋"])
+
+        let rawKinds: [ExploreKind] = [
+            .init(title: "热门标签", url: ""),
+            .init(title: "玄幻", url: "/discover?type=7&gender=1"),
+            .init(title: "都市", url: "/discover?type=1&gender=1"),
+            .init(title: "出版书", url: ""),
+            .init(title: "玄幻", url: "/discover?type=7&gender=1"),
+            .init(title: "玄幻", url: "/discover?type=7&gender=0")
+        ]
+        let sections = ExploreSourceViewModel.buildKindSections(from: rawKinds)
+        #expect(sections.count == 2)
+        #expect(sections[0].kinds.map(\.title) == ["玄幻", "都市"])
+        // Identical (title, url) duplicate is dropped; different url is preserved.
+        #expect(sections[1].kinds.map(\.url) == ["/discover?type=7&gender=0"])
+    }
+
+    @Test func dynamicExploreReloadSyncsDependentSelectControlDefaults() async throws {
+        let transport = ControlledExploreTransport()
+        defer { Task { await transport.cancelAll() } }
+        let sourceID = "https://explore-dynamic-sync-\(UUID().uuidString).test"
+        var source = BookSource(bookSourceUrl: sourceID, bookSourceName: "动态筛选同步测试")
+        source.exploreUrl = """
+        <js>
+        var raw = source.getVariable();
+        var state = raw ? JSON.parse(raw) : { tab: "小说", platform: "七猫" };
+        var platforms = state.tab === "漫画" ? ["全免漫画", "番茄", "漫客栈"] : ["番茄", "七猫"];
+        JSON.stringify([
+            { title: "模式", type: "select", chars: ["小说", "漫画"], default: state.tab },
+            { title: "平台", type: "select", chars: platforms, default: state.platform },
+            { title: "推荐", url: "/list?tab=" + state.tab + "&p=" + state.platform + "&page={{page}}" }
+        ]);
+        </js>
+        """
+        source.ruleExplore = .init(bookList: "$.books", name: "$.name", bookUrl: "$.url")
+        let model = ExploreSourceViewModel(source: source, service: .init(transport: transport, networkPolicy: .init()))
+
+        let loadTask = Task { await model.load() }
+        try await waitUntil { await transport.count == 1 }
+        try await transport.succeed(0, name: "novel-1")
+        await loadTask.value
+
+        let platformControl = try #require(model.interactiveControls.first(where: { $0.title == "平台" }))
+        #expect(model.value(for: platformControl) == "七猫")
+
+        // Simulate switching mode to 漫画 where source resets platform to 全免漫画.
+        BookSourceRuntimeStore.shared.put(
+            sourceID: sourceID,
+            key: "__sourceVariable",
+            value: #"{"tab":"漫画","platform":"全免漫画"}"#
+        )
+        let reloadTask = Task { await model.reload(fromFilterChange: true) }
+        try await waitUntil { await transport.count == 2 }
+        try await transport.succeed(1, name: "comic-1")
+        await reloadTask.value
+
+        let updatedMode = try #require(model.interactiveControls.first(where: { $0.title == "模式" }))
+        let updatedPlatform = try #require(model.interactiveControls.first(where: { $0.title == "平台" }))
+        #expect(model.value(for: updatedMode) == "漫画")
+        #expect(model.value(for: updatedPlatform) == "全免漫画")
+        #expect(model.books.map(\.name) == ["comic-1"])
+    }
+
+    @Test func platformWithOnlyNoticeAndPersonalCenterShowsNoticeWithoutHijackingToBookshelf() async throws {
+        let transport = ControlledExploreTransport()
+        defer { Task { await transport.cancelAll() } }
+        var source = BookSource(bookSourceUrl: "https://explore-empty-platform-\(UUID().uuidString).test", bookSourceName: "未开发平台测试")
+        source.exploreUrl = """
+        [
+            {"title":"模式","type":"select","chars":["小说","漫画"],"default":"漫画"},
+            {"title":"平台","type":"select","chars":["全免漫画","漫画屋"],"default":"漫画屋"},
+            {"title":"大灰狼个人中心","url":"/get_book_shelf"},
+            {"title":"当前为: 漫画屋 [漫画] 频道: 男频","url":""},
+            {"title":"当前来源暂发现页未开发，敬请期待","url":""}
+        ]
+        """
+        source.ruleExplore = .init(bookList: "$.books", name: "$.name", bookUrl: "$.url")
+        let model = ExploreSourceViewModel(source: source, service: .init(transport: transport, networkPolicy: .init()))
+
+        await model.load()
+
+        #expect(model.interactiveControls.count == 2)
+        #expect(model.kinds.map(\.title) == ["大灰狼个人中心"])
+        #expect(model.selectedKind == nil)
+        #expect(model.state == .empty)
+        #expect(model.emptyNotice == "当前来源暂发现页未开发，敬请期待")
+        #expect(await transport.count == 0)
+    }
+
+    @Test func javaScriptEvaluatorAcceptsLargeCatalogJSONOverTwoMegabytes() throws {
+        let payload = String(repeating: "a", count: 4_200_000)
+        let result = try JavaScriptRuleEvaluator().evaluate(
+            script: "result",
+            result: .string(payload),
+            executionContext: .init()
+        )
+        #expect(result.value.stringValue.utf8.count == 4_200_000)
     }
 
     @Test func reloadPreservesSelectedKindByTitle() async throws {

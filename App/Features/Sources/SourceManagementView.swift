@@ -79,6 +79,7 @@ struct SourceManagementView: View {
     }
 
     var body: some View {
+        let displayedSources = filteredSources
         VStack(spacing: 0) {
             ReadingPillSearchField(placeholder: "名称、地址或分组", text: $searchText)
             if library.sources.isEmpty, !library.isWorking {
@@ -100,10 +101,6 @@ struct SourceManagementView: View {
                             .frame(minHeight: 42)
                             .foregroundStyle(ReadingTheme.onAccent)
                             .background(ReadingTheme.accentFill, in: Capsule())
-                            .overlay {
-                                Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
-                            }
-                            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
                     }
                     .padding(.top, 26)
                     .accessibilityIdentifier("sources.import")
@@ -125,7 +122,7 @@ struct SourceManagementView: View {
                         }
                     }
                     Section {
-                        ForEach(filteredSources) { source in
+                        ForEach(displayedSources) { source in
                             if isSelecting {
                                 Button {
                                     if !selectedSourceIDs.insert(source.id).inserted { selectedSourceIDs.remove(source.id) }
@@ -176,13 +173,13 @@ struct SourceManagementView: View {
                             }
                         }
                         .onDelete { offsets in
-                            let ids = Set(offsets.compactMap { filteredSources.indices.contains($0) ? filteredSources[$0].id : nil })
+                            let ids = Set(offsets.compactMap { displayedSources.indices.contains($0) ? displayedSources[$0].id : nil })
                             Task { await library.remove(sourceIDs: ids) }
                         }
                     } header: {
-                        Text("\(filteredSources.count) 个书源")
+                        Text("\(displayedSources.count) 个书源")
                     } footer: {
-                        Text("共 \(library.sources.count) 个书源，\(library.sources.filter(\.enabled).count) 个已启用")
+                        Text("共 \(library.sources.count) 个书源，\(library.enabledCount) 个已启用")
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -242,12 +239,12 @@ struct SourceManagementView: View {
         .safeAreaInset(edge: .bottom) {
             if isSelecting {
                 HStack(spacing: 12) {
-                    Button(selectedSourceIDs.count == filteredSources.count ? "取消全选" : "全选") {
-                        if selectedSourceIDs.count == filteredSources.count { selectedSourceIDs.removeAll() }
-                        else { selectedSourceIDs = Set(filteredSources.map(\.id)) }
+                    Button(selectedSourceIDs.count == displayedSources.count ? "取消全选" : "全选") {
+                        if selectedSourceIDs.count == displayedSources.count { selectedSourceIDs.removeAll() }
+                        else { selectedSourceIDs = Set(displayedSources.map(\.id)) }
                     }
                     Button("反选") {
-                        let visible = Set(filteredSources.map(\.id))
+                        let visible = Set(displayedSources.map(\.id))
                         selectedSourceIDs = visible.subtracting(selectedSourceIDs)
                     }
                     Spacer()
@@ -288,7 +285,10 @@ struct SourceManagementView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 18).padding(.vertical, 12)
-                .background(.ultraThinMaterial)
+                .background(ReadingTheme.surface)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(ReadingTheme.separator).frame(height: 0.5)
+                }
             }
         }
         .alert("删除所选书源？", isPresented: $confirmsBatchDelete) {

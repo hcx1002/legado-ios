@@ -285,6 +285,37 @@ struct RuleLibraryRegressionTests {
         #expect(await repository.load() == model.rules)
     }
 
+    @Test func quickPurificationRuleDefaultsToLiteralMatchAndDeduplicatesOrReenables() async {
+        let repository = InMemoryReplaceRuleRepository()
+        let model = ReplaceRuleLibraryModel(repository: repository)
+        let adText = "[广告] 请记住本书首发域名：(www.example.com)"
+        let rule = model.makeQuickRule(pattern: adText, scope: "测试小说")
+        #expect(rule.isRegex == false)
+        #expect(rule.isEnabled == true)
+        #expect(rule.scope == "测试小说")
+        #expect(rule.scopeContent == true)
+        #expect(rule.scopeTitle == false)
+        #expect(rule.replacement.isEmpty)
+        #expect(rule.name.hasPrefix("净化："))
+
+        #expect(await model.saveQuickRule(rule))
+        #expect(model.rules.count == 1)
+
+        // Saving an identical enabled rule does not create a duplicate.
+        let duplicate = model.makeQuickRule(pattern: adText, scope: "测试小说")
+        #expect(await model.saveQuickRule(duplicate))
+        #expect(model.rules.count == 1)
+
+        // If the existing identical rule was disabled, saving it again re-enables it in place.
+        await model.setEnabled(false, for: rule.id)
+        #expect(model.rules.first?.isEnabled == false)
+        let reenable = model.makeQuickRule(pattern: adText, scope: "测试小说")
+        #expect(await model.saveQuickRule(reenable))
+        #expect(model.rules.count == 1)
+        #expect(model.rules.first?.isEnabled == true)
+        #expect(await repository.load().first?.isEnabled == true)
+    }
+
     @Test func handleDeepLinkIgnoresNonImportSchemesBareLaunchURLsAndDirectories() async throws {
         let transport = ImportFixtureTransport(documents: [:])
         let model = SourceLibraryModel(repository: InMemoryBookSourceRepository(), importTransport: transport)

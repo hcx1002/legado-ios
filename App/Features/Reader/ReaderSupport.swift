@@ -191,34 +191,70 @@ private struct ReaderCommentsBrowser: UIViewControllerRepresentable {
 struct ReaderCopyTextTarget: Identifiable {
     let id = UUID()
     let text: String
+    var isTitle: Bool = false
+}
+
+struct ReaderQuickReplaceTarget: Identifiable {
+    let id = UUID()
+    let text: String
+    var isTitle: Bool = false
 }
 
 struct ReaderTextCopySheet: View {
     let target: ReaderCopyTextTarget
     let onCopied: (String) -> Void
+    let onAddReplaceRule: (String, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedText = ""
+
+    private var activeText: String {
+        selectedText.isEmpty ? target.text : selectedText
+    }
 
     var body: some View {
         ReadingNavigationStack {
             VStack(spacing: 12) {
-                SelectableCopyTextView(text: target.text)
+                HStack(spacing: 6) {
+                    Image(systemName: selectedText.isEmpty ? "hand.tap" : "selection.pin.in.out")
+                        .font(.caption)
+                    Text(selectedText.isEmpty ? "可直接操作整段，或拖动精确选择局部文字" : "已选择 \(selectedText.count) 字")
+                        .font(.caption)
+                    Spacer()
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                SelectableCopyTextView(text: target.text, selectedText: $selectedText)
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
+
                 HStack(spacing: 12) {
                     Button {
-                        UIPasteboard.general.string = target.text
-                        onCopied(target.text)
+                        let text = activeText
+                        UIPasteboard.general.string = text
+                        onCopied(text)
                         dismiss()
                     } label: {
-                        Label("复制本段", systemImage: "doc.on.doc")
+                        Label(selectedText.isEmpty ? "复制本段" : "复制所选", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .readingSecondaryButtonStyle()
+                    .accessibilityIdentifier("reader.copySheet.copy")
+
+                    Button {
+                        let text = activeText
+                        onAddReplaceRule(text, target.isTitle)
+                    } label: {
+                        Label(selectedText.isEmpty ? "加入净化" : "净化所选", systemImage: "wand.and.stars")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("reader.copySheet.purify")
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
-            .navigationTitle("选择复制")
+            .navigationTitle("选择文字")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -233,11 +269,15 @@ struct ReaderTextCopySheet: View {
 
 private struct SelectableCopyTextView: UIViewRepresentable {
     let text: String
+    @Binding var selectedText: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(selectedText: $selectedText) }
 
     func makeUIView(context: Context) -> UITextView {
         let tv = UITextView()
         tv.isEditable = false
         tv.isSelectable = true
+        tv.delegate = context.coordinator
         tv.font = .preferredFont(forTextStyle: .body)
         tv.backgroundColor = .clear
         tv.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
@@ -246,7 +286,278 @@ private struct SelectableCopyTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UITextView, context: Context) {
+        context.coordinator.selectedText = $selectedText
         if uiView.text != text { uiView.text = text }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var selectedText: Binding<String>
+
+        init(selectedText: Binding<String>) {
+            self.selectedText = selectedText
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            let range = textView.selectedRange
+            let next: String
+            if range.length > 0, NSMaxRange(range) <= textView.textStorage.length {
+                next = (textView.textStorage.string as NSString)
+                    .substring(with: range)
+                    .replacingOccurrences(of: "\u{FFFC}", with: "")
+                    .replacingOccurrences(of: "\u{2009}", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                next = ""
+            }
+            if selectedText.wrappedValue != next {
+                DispatchQueue.main.async { [selectedText] in
+                    if selectedText.wrappedValue != next {
+                        selectedText.wrappedValue = next
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ReaderQuickReplaceSheet: View {
+    private enum ScopeChoice: Int, Identifiable {
+        case currentBook = 0
+        case currentSource = 1
+        case allBooks = 2
+        var id: Int { rawValue }
+        var title: String {
+            switch self {
+            case .currentBook: "仅本书"
+            case .currentSource: "当前书源"
+            case .allBooks: "全部书籍"
+            }
+        }
+    }
+
+    let target: ReaderQuickReplaceTarget
+    let book: Book
+    let chapterTitle: String
+    let chapterContent: String
+    let usesReplaceRulesForBook: Bool
+    let onSaved: (ReplaceRule) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var library: ReplaceRuleLibraryModel
+    @State private var pattern: String
+    @State private var replacement = ""
+    @State private var name = ""
+    @State private var isRegex = false
+    @State private var scopeTitle: Bool
+    @State private var scopeContent: Bool
+    @State private var scopeChoice: ScopeChoice
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    init(
+        target: ReaderQuickReplaceTarget,
+        book: Book,
+        chapterTitle: String,
+        chapterContent: String,
+        usesReplaceRulesForBook: Bool,
+        onSaved: @escaping (ReplaceRule) -> Void
+    ) {
+        self.target = target
+        self.book = book
+        self.chapterTitle = chapterTitle
+        self.chapterContent = chapterContent
+        self.usesReplaceRulesForBook = usesReplaceRulesForBook
+        self.onSaved = onSaved
+        _pattern = State(initialValue: target.text)
+        _scopeTitle = State(initialValue: target.isTitle)
+        _scopeContent = State(initialValue: !target.isTitle)
+        _scopeChoice = State(initialValue: book.name.isEmpty ? .allBooks : .currentBook)
+    }
+
+    private var availableScopes: [ScopeChoice] {
+        var result: [ScopeChoice] = []
+        if !book.name.isEmpty { result.append(.currentBook) }
+        if !book.origin.isEmpty, book.origin != "local" { result.append(.currentSource) }
+        result.append(.allBooks)
+        return result
+    }
+
+    private var resolvedScope: String? {
+        switch scopeChoice {
+        case .currentBook: book.name.isEmpty ? nil : book.name
+        case .currentSource: (!book.origin.isEmpty && book.origin != "local") ? book.origin : nil
+        case .allBooks: nil
+        }
+    }
+
+    private var scopeDescription: String {
+        switch scopeChoice {
+        case .currentBook:
+            return "仅对《\(book.name)》生效，之后章节不再显示该内容。"
+        case .currentSource:
+            let label = book.originName.isEmpty ? book.origin : book.originName
+            return "对书源「\(label)」的所有书籍生效。"
+        case .allBooks:
+            return "对书架中所有开启净化规则的书籍生效。"
+        }
+    }
+
+    private var matchSummary: (text: String, icon: String, tint: Color) {
+        guard !pattern.isEmpty else {
+            return ("请输入要净化的文字", "exclamationmark.circle", .secondary)
+        }
+        guard scopeTitle || scopeContent else {
+            return ("请至少选择「正文」或「章节标题」", "exclamationmark.triangle", .orange)
+        }
+        if isRegex {
+            if pattern.hasSuffix("|"), !pattern.hasSuffix("\\|") {
+                return ("正则不能以空分支 | 结尾", "xmark.octagon", .red)
+            }
+            do {
+                let regex = try NSRegularExpression(pattern: pattern)
+                let titleHits = scopeTitle ? regex.numberOfMatches(in: chapterTitle, range: NSRange(chapterTitle.startIndex..., in: chapterTitle)) : 0
+                let bodyHits = scopeContent ? regex.numberOfMatches(in: chapterContent, range: NSRange(chapterContent.startIndex..., in: chapterContent)) : 0
+                return Self.formatHitSummary(titleHits: titleHits, bodyHits: bodyHits)
+            } catch {
+                return ("正则语法错误：\(error.localizedDescription)", "xmark.octagon", .red)
+            }
+        } else {
+            let titleHits = scopeTitle ? Self.literalMatchCount(of: pattern, in: chapterTitle) : 0
+            let bodyHits = scopeContent ? Self.literalMatchCount(of: pattern, in: chapterContent) : 0
+            return Self.formatHitSummary(titleHits: titleHits, bodyHits: bodyHits)
+        }
+    }
+
+    private static func literalMatchCount(of needle: String, in haystack: String) -> Int {
+        guard !needle.isEmpty, !haystack.isEmpty else { return 0 }
+        var count = 0
+        var start = haystack.startIndex
+        while start < haystack.endIndex,
+              let range = haystack.range(of: needle, range: start..<haystack.endIndex) {
+            count += 1
+            start = range.upperBound
+        }
+        return count
+    }
+
+    private static func formatHitSummary(titleHits: Int, bodyHits: Int) -> (text: String, icon: String, tint: Color) {
+        let total = titleHits + bodyHits
+        if total == 0 {
+            return ("当前章节未匹配到该文本（保存后仍会对其他章节生效）", "info.circle", .orange)
+        }
+        if titleHits > 0, bodyHits > 0 {
+            return ("当前章节标题命中 \(titleHits) 处、正文命中 \(bodyHits) 处", "checkmark.circle.fill", .green)
+        }
+        if titleHits > 0 {
+            return ("当前章节标题命中 \(titleHits) 处", "checkmark.circle.fill", .green)
+        }
+        return ("当前章节正文命中 \(bodyHits) 处", "checkmark.circle.fill", .green)
+    }
+
+    private var canSave: Bool {
+        !isSaving && !pattern.isEmpty && (scopeTitle || scopeContent)
+    }
+
+    var body: some View {
+        ReadingNavigationStack {
+            Form {
+                Section {
+                    ReadingTextField("要去除或替换的文字", text: $pattern, axis: .vertical)
+                        .font(.body.monospaced())
+                        .accessibilityIdentifier("reader.quickReplace.pattern")
+                    let summary = matchSummary
+                    Label(summary.text, systemImage: summary.icon)
+                        .font(.footnote)
+                        .foregroundStyle(summary.tint)
+                } header: {
+                    Text("匹配内容")
+                } footer: {
+                    Text("已填入所选文字，可直接增删微调。默认按原文精确匹配，含标点或网址也安全。")
+                }
+
+                Section("替换为") {
+                    ReadingTextField("留空即删除（去除广告）", text: $replacement, axis: .vertical)
+                        .font(.body.monospaced())
+                        .accessibilityIdentifier("reader.quickReplace.replacement")
+                }
+
+                Section {
+                    Picker("作用范围", selection: $scopeChoice) {
+                        ForEach(availableScopes) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("作用范围")
+                } footer: {
+                    Text(scopeDescription)
+                }
+
+                Section {
+                    TextField(ReplaceRuleLibraryModel.suggestedQuickRuleName(for: pattern), text: $name)
+                        .accessibilityIdentifier("reader.quickReplace.name")
+                    Toggle("净化正文", isOn: $scopeContent)
+                    Toggle("净化章节标题", isOn: $scopeTitle)
+                    Toggle("使用正则表达式", isOn: $isRegex)
+                } header: {
+                    Text("规则选项")
+                } footer: {
+                    if !usesReplaceRulesForBook {
+                        Text("本书当前关闭了净化规则，保存后将自动为本书开启并立即重新净化。")
+                    }
+                }
+            }
+            .navigationTitle("加入净化规则")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "保存中…" : "加入并净化") {
+                        saveRule()
+                    }
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("reader.quickReplace.save")
+                }
+            }
+            .alert("无法保存净化规则", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+        .readingPresentationDetents([.medium, .large])
+        .readingPresentationDragIndicator()
+    }
+
+    private func saveRule() {
+        let rule = library.makeQuickRule(
+            pattern: pattern,
+            replacement: replacement,
+            name: name,
+            scope: resolvedScope,
+            scopeTitle: scopeTitle,
+            scopeContent: scopeContent,
+            isRegex: isRegex
+        )
+        isSaving = true
+        Task {
+            let saved = await library.saveQuickRule(rule)
+            isSaving = false
+            if saved {
+                onSaved(rule)
+                dismiss()
+            } else {
+                let message = library.notice?.detail ?? "保存失败"
+                library.notice = nil
+                errorMessage = message
+            }
+        }
     }
 }
 
@@ -1544,17 +1855,62 @@ struct ReaderPageTurnRequest: Equatable {
     let direction: Int
 }
 
+@MainActor
+protocol ReaderVolumeAudioSession: AnyObject {
+    var outputVolume: Float { get }
+    func activate() throws
+    func observeOutputVolume(_ handler: @escaping @MainActor (Float) -> Void) -> () -> Void
+}
+
+@MainActor
+private final class SystemReaderVolumeAudioSession: ReaderVolumeAudioSession {
+    var outputVolume: Float {
+        AVAudioSession.sharedInstance().outputVolume
+    }
+
+    func activate() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.ambient, options: [.mixWithOthers])
+        try session.setActive(true)
+    }
+
+    func observeOutputVolume(_ handler: @escaping @MainActor (Float) -> Void) -> () -> Void {
+        let session = AVAudioSession.sharedInstance()
+        let observation = session.observe(\.outputVolume, options: [.new]) { _, change in
+            guard let newVolume = change.newValue else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { handler(newVolume) }
+            } else {
+                Task { @MainActor in handler(newVolume) }
+            }
+        }
+        return { observation.invalidate() }
+    }
+}
+
 struct ReaderVolumeKeyMonitor: UIViewRepresentable {
     let isEnabled: Bool
     let onPageTurn: (Int) -> Void
 
+    private final class HostView: UIView {
+        var onWindowChange: ((UIWindow?) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onWindowChange?(window)
+        }
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(onPageTurn: onPageTurn) }
 
     func makeUIView(context: Context) -> UIView {
-        let host = UIView(frame: CGRect(x: -1000, y: -1000, width: 100, height: 40))
+        let host = HostView(frame: CGRect(x: -1000, y: -1000, width: 100, height: 40))
         host.alpha = 0.01
         host.isUserInteractionEnabled = false
         host.clipsToBounds = true
+        host.onWindowChange = { [weak coordinator = context.coordinator] window in
+            coordinator?.handleWindowChange(window)
+        }
         context.coordinator.attach(to: host)
         context.coordinator.setEnabled(isEnabled)
         return host
@@ -1566,55 +1922,121 @@ struct ReaderVolumeKeyMonitor: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        if let host = uiView as? HostView {
+            host.onWindowChange = nil
+        }
         coordinator.teardown()
     }
 
     @MainActor
     final class Coordinator: NSObject {
         var onPageTurn: (Int) -> Void
+        private let audioSession: ReaderVolumeAudioSession
+        private let notificationCenter: NotificationCenter
+        private let now: () -> CFTimeInterval
+        private let retryDelaysNanoseconds: [UInt64]
+        private let volumeSetter: ((Float) -> Void)?
         private weak var hostView: UIView?
+        private var hostHasEnteredWindow = false
         private var volumeView: MPVolumeView?
-        private var volumeObservation: NSKeyValueObservation?
-        private var resignObserver: NSObjectProtocol?
-        private var activeObserver: NSObjectProtocol?
-        private var isActive = false
+        private var cancelVolumeObservation: (() -> Void)?
+        private var notificationTokens: [NSObjectProtocol] = []
+        private(set) var isActive = false
         private var isEnabled = false
+        private var isAppActive: Bool
         private var baselineVolume: Float = 0.5
         private var originalVolume: Float?
         private var ignoringUntil: CFTimeInterval = 0
+        private var volumeResetTask: Task<Void, Never>?
+        private var activationRetryTask: Task<Void, Never>?
+        private var activationAttempt = 0
 
-        init(onPageTurn: @escaping (Int) -> Void) {
+        init(
+            onPageTurn: @escaping (Int) -> Void,
+            audioSession: ReaderVolumeAudioSession? = nil,
+            notificationCenter: NotificationCenter = .default,
+            initialAppActive: Bool? = nil,
+            now: @escaping () -> CFTimeInterval = { CACurrentMediaTime() },
+            retryDelaysNanoseconds: [UInt64] = [150_000_000, 350_000_000, 700_000_000],
+            volumeSetter: ((Float) -> Void)? = nil
+        ) {
             self.onPageTurn = onPageTurn
+            self.audioSession = audioSession ?? SystemReaderVolumeAudioSession()
+            self.notificationCenter = notificationCenter
+            self.isAppActive = initialAppActive ?? (UIApplication.shared.applicationState == .active)
+            self.now = now
+            self.retryDelaysNanoseconds = retryDelaysNanoseconds
+            self.volumeSetter = volumeSetter
             super.init()
-            resignObserver = NotificationCenter.default.addObserver(
+            installObservers()
+        }
+
+        private func installObservers() {
+            notificationTokens.append(notificationCenter.addObserver(
                 forName: UIApplication.willResignActiveNotification,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.stop(restoreOriginalVolume: true) }
-            }
-            activeObserver = NotificationCenter.default.addObserver(
+                MainActor.assumeIsolated {
+                    self?.handleAppInactive(restoreOriginalVolume: true)
+                }
+            })
+            notificationTokens.append(notificationCenter.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleAppInactive(restoreOriginalVolume: false)
+                }
+            })
+            notificationTokens.append(notificationCenter.addObserver(
                 forName: UIApplication.didBecomeActiveNotification,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self, self.isEnabled else { return }
-                    self.start()
+                MainActor.assumeIsolated {
+                    self?.handleAppActive()
                 }
-            }
+            })
+            notificationTokens.append(notificationCenter.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                let typeRaw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let reasonRaw = note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt
+                MainActor.assumeIsolated {
+                    self?.handleAudioInterruption(typeRaw: typeRaw, reasonRaw: reasonRaw)
+                }
+            })
+            notificationTokens.append(notificationCenter.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleMediaServicesReset()
+                }
+            })
+            notificationTokens.append(notificationCenter.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                MainActor.assumeIsolated {
+                    self?.handleRouteChange(reasonRaw: reasonRaw)
+                }
+            })
         }
 
         func teardown() {
-            stop(restoreOriginalVolume: true)
-            if let resignObserver {
-                NotificationCenter.default.removeObserver(resignObserver)
-                self.resignObserver = nil
+            stop(restoreOriginalVolume: isAppActive)
+            for token in notificationTokens {
+                notificationCenter.removeObserver(token)
             }
-            if let activeObserver {
-                NotificationCenter.default.removeObserver(activeObserver)
-                self.activeObserver = nil
-            }
+            notificationTokens.removeAll()
         }
 
         func attach(to host: UIView) {
@@ -1623,53 +2045,179 @@ struct ReaderVolumeKeyMonitor: UIViewRepresentable {
 
         func setEnabled(_ enabled: Bool) {
             isEnabled = enabled
-            if enabled {
-                if !isActive { start() }
+            if enabled && isAppActive {
+                if !isActive { start(resetRetries: true) }
             } else {
-                if isActive { stop(restoreOriginalVolume: true) }
-            }
-        }
-
-        private func start() {
-            guard !isActive else { return }
-            let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.ambient, options: [.mixWithOthers])
-            try? session.setActive(true)
-
-            if volumeView == nil, let hostView {
-                let mpView = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 100, height: 40))
-                mpView.showsVolumeSlider = true
-                hostView.addSubview(mpView)
-                volumeView = mpView
-            }
-
-            let current = session.outputVolume
-            originalVolume = current
-            if current <= 0.06 {
-                baselineVolume = 0.125
-                setSystemVolume(baselineVolume, ignoreDuration: 0.4)
-            } else if current >= 0.94 {
-                baselineVolume = 0.875
-                setSystemVolume(baselineVolume, ignoreDuration: 0.4)
-            } else {
-                baselineVolume = current
-                ignoringUntil = CACurrentMediaTime() + 0.15
-            }
-
-            isActive = true
-            volumeObservation = session.observe(\.outputVolume, options: [.new]) { [weak self] _, change in
-                guard let newVolume = change.newValue else { return }
-                Task { @MainActor [weak self] in
-                    self?.handleVolumeChange(newVolume)
+                if isActive || activationRetryTask != nil {
+                    stop(restoreOriginalVolume: isAppActive)
                 }
             }
         }
 
+        func handleWindowChange(_ window: UIWindow?) {
+            if window != nil {
+                hostHasEnteredWindow = true
+                if isEnabled && isAppActive {
+                    if !isActive {
+                        start(resetRetries: true)
+                    } else {
+                        let current = audioSession.outputVolume
+                        if (current <= 0.06 || current >= 0.94) && abs(current - baselineVolume) > 0.01 {
+                            setSystemVolume(baselineVolume, ignoreDuration: 0.45, delayNanoseconds: 80_000_000)
+                        }
+                    }
+                }
+            } else if hostHasEnteredWindow {
+                stop(restoreOriginalVolume: isAppActive)
+            }
+        }
+
+        private func handleAppInactive(restoreOriginalVolume: Bool) {
+            isAppActive = false
+            stop(restoreOriginalVolume: restoreOriginalVolume)
+        }
+
+        private func handleAppActive() {
+            isAppActive = true
+            guard isEnabled else { return }
+            restart()
+        }
+
+        private func handleAudioInterruption(typeRaw: UInt?, reasonRaw: UInt?) {
+            guard let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
+            switch type {
+            case .began:
+                // iOS 15 may deliver a buffered `.appWasSuspended` (rawValue == 1) interruption
+                // right after returning to foreground; re-activate instead of stopping permanently.
+                if reasonRaw == 1 {
+                    if isEnabled && isAppActive { restart() }
+                    return
+                }
+                stop(restoreOriginalVolume: false)
+            case .ended:
+                if isEnabled && isAppActive {
+                    restart()
+                }
+            @unknown default:
+                break
+            }
+        }
+
+        private func handleMediaServicesReset() {
+            stop(restoreOriginalVolume: false)
+            if isEnabled && isAppActive {
+                start(resetRetries: true)
+            }
+        }
+
+        private func handleRouteChange(reasonRaw: UInt?) {
+            guard isActive, isEnabled, isAppActive,
+                  let reasonRaw,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
+            switch reason {
+            case .newDeviceAvailable, .oldDeviceUnavailable, .override, .wakeFromSleep, .noSuitableRouteForCategory, .routeConfigurationChange:
+                syncBaselineVolume(newlyCreatedVolumeView: false)
+            case .categoryChange, .unknown:
+                break
+            @unknown default:
+                break
+            }
+        }
+
+        private func restart() {
+            stop(restoreOriginalVolume: false)
+            guard isEnabled, isAppActive else { return }
+            start(resetRetries: true)
+        }
+
+        private func start(resetRetries: Bool) {
+            guard isEnabled, isAppActive, !isActive else { return }
+            if resetRetries {
+                activationAttempt = 0
+                activationRetryTask?.cancel()
+                activationRetryTask = nil
+            }
+            do {
+                try audioSession.activate()
+            } catch {
+                DiagnosticLog.shared.record(
+                    .warning,
+                    category: "音量翻页",
+                    message: "激活音频会话失败（第 \(activationAttempt + 1) 次）：\(error.localizedDescription)"
+                )
+                scheduleActivationRetry()
+                return
+            }
+
+            activationAttempt = 0
+            activationRetryTask?.cancel()
+            activationRetryTask = nil
+
+            let createdVolumeView = ensureVolumeViewAttached()
+            syncBaselineVolume(newlyCreatedVolumeView: createdVolumeView)
+
+            isActive = true
+            cancelVolumeObservation = audioSession.observeOutputVolume { [weak self] newVolume in
+                self?.handleVolumeChange(newVolume)
+            }
+        }
+
+        private func scheduleActivationRetry() {
+            guard activationAttempt < retryDelaysNanoseconds.count else { return }
+            let delay = retryDelaysNanoseconds[activationAttempt]
+            activationAttempt += 1
+            activationRetryTask?.cancel()
+            activationRetryTask = Task { @MainActor [weak self] in
+                if delay > 0 {
+                    try? await Task.sleep(nanoseconds: delay)
+                }
+                guard !Task.isCancelled, let self, self.isEnabled, self.isAppActive, !self.isActive else { return }
+                self.start(resetRetries: false)
+            }
+        }
+
+        private func ensureVolumeViewAttached() -> Bool {
+            guard volumeView == nil, let hostView else { return false }
+            let mpView = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 100, height: 40))
+            mpView.showsVolumeSlider = true
+            hostView.addSubview(mpView)
+            volumeView = mpView
+            return true
+        }
+
+        private func syncBaselineVolume(newlyCreatedVolumeView: Bool) {
+            let current = audioSession.outputVolume
+            originalVolume = current
+            if current <= 0.06 {
+                baselineVolume = 0.125
+                setSystemVolume(
+                    baselineVolume,
+                    ignoreDuration: 0.45,
+                    delayNanoseconds: newlyCreatedVolumeView ? 80_000_000 : 20_000_000
+                )
+            } else if current >= 0.94 {
+                baselineVolume = 0.875
+                setSystemVolume(
+                    baselineVolume,
+                    ignoreDuration: 0.45,
+                    delayNanoseconds: newlyCreatedVolumeView ? 80_000_000 : 20_000_000
+                )
+            } else {
+                baselineVolume = current
+                ignoringUntil = now() + 0.15
+            }
+        }
+
         func stop(restoreOriginalVolume: Bool) {
-            volumeObservation?.invalidate()
-            volumeObservation = nil
+            activationRetryTask?.cancel()
+            activationRetryTask = nil
+            activationAttempt = 0
+            volumeResetTask?.cancel()
+            volumeResetTask = nil
+            cancelVolumeObservation?()
+            cancelVolumeObservation = nil
             if restoreOriginalVolume, let originalVolume, abs(originalVolume - baselineVolume) > 0.01 {
-                setSystemVolume(originalVolume, ignoreDuration: 0.3)
+                applyVolumeImmediately(originalVolume)
             }
             originalVolume = nil
             volumeView?.removeFromSuperview()
@@ -1678,7 +2226,7 @@ struct ReaderVolumeKeyMonitor: UIViewRepresentable {
         }
 
         private func handleVolumeChange(_ newVolume: Float) {
-            guard isActive, CACurrentMediaTime() >= ignoringUntil else { return }
+            guard isActive, isEnabled, isAppActive, now() >= ignoringUntil else { return }
             let delta = newVolume - baselineVolume
             guard abs(delta) >= 0.005 else { return }
             // 音量减 -> 下一页 (1)，音量加 -> 上一页 (-1)
@@ -1687,19 +2235,45 @@ struct ReaderVolumeKeyMonitor: UIViewRepresentable {
             onPageTurn(direction)
         }
 
-        private func setSystemVolume(_ value: Float, ignoreDuration: CFTimeInterval) {
-            ignoringUntil = CACurrentMediaTime() + ignoreDuration
+        private func setSystemVolume(
+            _ value: Float,
+            ignoreDuration: CFTimeInterval,
+            delayNanoseconds: UInt64 = 20_000_000
+        ) {
+            ignoringUntil = max(ignoringUntil, now() + ignoreDuration)
             let target = min(max(value, 0.0), 1.0)
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 20_000_000)
-                guard let slider = self?.volumeSlider() else { return }
-                slider.setValue(target, animated: false)
-                slider.sendActions(for: .touchUpInside)
+            volumeResetTask?.cancel()
+            volumeResetTask = Task { @MainActor [weak self] in
+                if delayNanoseconds > 0 {
+                    try? await Task.sleep(nanoseconds: delayNanoseconds)
+                }
+                guard !Task.isCancelled, let self, self.isActive else { return }
+                self.applyVolumeImmediately(target)
             }
         }
 
+        private func applyVolumeImmediately(_ value: Float) {
+            let target = min(max(value, 0.0), 1.0)
+            if let volumeSetter {
+                volumeSetter(target)
+                return
+            }
+            guard let slider = volumeSlider() else { return }
+            slider.setValue(target, animated: false)
+            slider.sendActions(for: .touchUpInside)
+        }
+
         private func volumeSlider() -> UISlider? {
-            volumeView?.subviews.compactMap { $0 as? UISlider }.first
+            guard let volumeView else { return nil }
+            return Self.findSlider(in: volumeView)
+        }
+
+        private static func findSlider(in view: UIView) -> UISlider? {
+            for subview in view.subviews {
+                if let slider = subview as? UISlider { return slider }
+                if let nested = findSlider(in: subview) { return nested }
+            }
+            return nil
         }
     }
 }

@@ -505,6 +505,74 @@ struct ReaderRegressionTests {
         #expect(model.content == "广告新正文")
     }
 
+    @Test func addingQuickLiteralPurificationRuleImmediatelyRemovesAdWithRegexMetacharacters() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = ChapterContentCache(directory: dir)
+        let source = BookSource(bookSourceUrl: "https://source.test", bookSourceName: "测试源")
+        let book = Book(bookUrl: "book", name: "测试书", origin: source.id)
+        let chapters = (0..<2).map { BookChapter(url: "c\($0)", title: "第\($0 + 1)章", bookUrl: book.bookUrl, index: $0) }
+        let adText = "[无弹窗] 请访问(www.ad.test)阅读"
+        try await cache.save(.init(bookURL: book.bookUrl, chapterURL: chapters[0].url, content: "正文第一句。\(adText)正文第二句。", sourceID: source.id))
+        try await cache.save(.init(bookURL: book.bookUrl, chapterURL: chapters[1].url, content: "下章正文。\(adText)", sourceID: source.id))
+
+        let loader = CacheRegressionSource()
+        await loader.disconnect()
+        let reader = ReaderViewModel(book: book, chapters: chapters, initialIndex: 0, source: source, service: loader, cache: cache)
+        let ruleLibrary = ReplaceRuleLibraryModel(repository: InMemoryReplaceRuleRepository())
+
+        await reader.load(rules: ruleLibrary.rules, prefetchNextChapter: false)
+        await reader.prepareContinuousReading(rules: ruleLibrary.rules)
+        #expect(reader.content.contains(adText))
+        #expect(reader.effectiveReplaceRuleIDs.isEmpty)
+
+        let quickRule = ruleLibrary.makeQuickRule(pattern: adText, scope: book.name)
+        #expect(await ruleLibrary.saveQuickRule(quickRule))
+        #expect(reader.replaceReadingRules(ruleLibrary.rules, at: 5) == true)
+        #expect(reader.requestedPosition == 5)
+        await reader.load(rules: ruleLibrary.rules, prefetchNextChapter: false)
+        await reader.prepareContinuousReading(rules: ruleLibrary.rules)
+
+        #expect(reader.content == "正文第一句。正文第二句。")
+        #expect(reader.effectiveReplaceRuleIDs == [quickRule.id])
+        #expect(reader.scrollChapters.count == 2)
+        #expect(reader.scrollChapters[1].content == "下章正文。")
+        #expect(reader.scrollChapters[1].effectiveReplaceRuleIDs == [quickRule.id])
+        #expect(reader.updateContinuousPosition(chapter: 1))
+        #expect(reader.effectiveReplaceRuleIDs == [quickRule.id])
+    }
+
+    @Test func enableReplaceRulesTurnsOnPurificationForBookWithRulesDisabled() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = ChapterContentCache(directory: dir)
+        let source = BookSource(bookSourceUrl: "https://source.test", bookSourceName: "测试源")
+        var book = Book(bookUrl: "book", name: "测试书", origin: source.id)
+        var config = BookReadConfig()
+        config.useReplaceRule = false
+        book.readConfig = config
+        let chapter = BookChapter(url: "c0", title: "第一章", bookUrl: book.bookUrl, index: 0)
+        try await cache.save(.init(bookURL: book.bookUrl, chapterURL: chapter.url, content: "正文广告内容", sourceID: source.id))
+
+        let loader = CacheRegressionSource()
+        await loader.disconnect()
+        let reader = ReaderViewModel(book: book, chapters: [chapter], initialIndex: 0, source: source, service: loader, cache: cache)
+        let ruleLibrary = ReplaceRuleLibraryModel(repository: InMemoryReplaceRuleRepository())
+        let rule = ruleLibrary.makeQuickRule(pattern: "广告", scope: book.name)
+        #expect(await ruleLibrary.saveQuickRule(rule))
+
+        await reader.load(rules: reader.usesReplaceRules ? ruleLibrary.rules : [], prefetchNextChapter: false)
+        #expect(reader.content == "正文广告内容")
+        #expect(reader.replaceReadingRules(ruleLibrary.rules, at: 2) == false)
+
+        let updated = reader.enableReplaceRules(position: 2)
+        #expect(updated.readConfig?.useReplaceRule == true)
+        #expect(reader.usesReplaceRules == true)
+        await reader.load(rules: reader.usesReplaceRules ? ruleLibrary.rules : [], prefetchNextChapter: false)
+        #expect(reader.content == "正文内容")
+        #expect(reader.effectiveReplaceRuleIDs == [rule.id])
+    }
+
     @Test func failedContinuousChapterPreservesReasonAndRetryFetchesFreshBody() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

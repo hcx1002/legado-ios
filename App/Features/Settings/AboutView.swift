@@ -51,20 +51,13 @@ struct AboutView: View {
         List {
             Section {
                 VStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(ReadingTheme.prismGradient.opacity(0.22))
-                            .frame(width: 88, height: 88)
-                            .blur(radius: 14)
-                        Image("BrandIcon").resizable().scaledToFit()
-                            .frame(width: 82, height: 82)
-                            .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 19, style: .continuous)
-                                    .strokeBorder(ReadingTheme.prismBorderGradient, lineWidth: 0.85)
-                            }
-                            .shadow(color: ReadingTheme.prismLavender.opacity(0.18), radius: 10, x: 0, y: 5)
-                    }
+                    Image("BrandIcon").resizable().scaledToFit()
+                        .frame(width: 80, height: 80)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(ReadingTheme.separator.opacity(0.7), lineWidth: 0.5)
+                        }
                     Text(name).font(.title2.weight(.semibold))
                     Text("快速搜书，自由阅读").font(.subheadline).foregroundStyle(.secondary)
                     Text("兼容阅读书源的 iOS 阅读应用")

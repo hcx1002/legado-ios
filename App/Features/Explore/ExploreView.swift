@@ -5,28 +5,24 @@ struct ExploreView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var sources: [BookSource] {
-        sourceLibrary.sources
-            .filter { $0.enabled && $0.enabledExplore && !($0.exploreUrl?.isEmpty ?? true) }
-            .sorted {
-                if $0.customOrder != $1.customOrder { return $0.customOrder < $1.customOrder }
-                return $0.bookSourceName.localizedStandardCompare($1.bookSourceName) == .orderedAscending
-            }
+        sourceLibrary.exploreSources
     }
 
     var body: some View {
+        let exploreSources = sources
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 VStack(spacing: 0) {
-                    introduction
-                    sectionHeading
-                        .padding(.top, 24)
-                        .padding(.bottom, sources.isEmpty ? 0 : 10)
-                    if sources.isEmpty {
+                    introduction(isEmpty: exploreSources.isEmpty)
+                    sectionHeading(count: exploreSources.count)
+                        .padding(.top, 22)
+                        .padding(.bottom, exploreSources.isEmpty ? 0 : 10)
+                    if exploreSources.isEmpty {
                         emptyState
                     } else {
                         LazyVStack(spacing: 8) {
-                            ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
+                            ForEach(Array(exploreSources.enumerated()), id: \.element.id) { index, source in
                                 NavigationLink { ExploreSourceView(source: source) } label: {
                                     ExploreSourceRow(source: source, position: index)
                                 }
@@ -35,19 +31,14 @@ struct ExploreView: View {
                         }
                     }
                 }
-                .padding(.horizontal, sources.isEmpty ? 24 : 20)
+                .padding(.horizontal, exploreSources.isEmpty ? 24 : 20)
                 .padding(.bottom, 28)
             }
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
         .accessibilityIdentifier("explore.scroll")
-        .background {
-            ReadingTheme.canvas.ignoresSafeArea()
-                .overlay(alignment: .top) {
-                    ReadingAmbientHeaderBackdrop()
-                }
-        }
+        .background(ReadingTheme.canvas.ignoresSafeArea())
         .navigationBarHidden(true)
     }
 
@@ -74,20 +65,16 @@ struct ExploreView: View {
         .padding(.bottom, 26)
     }
 
-    private var introduction: some View {
+    private func introduction(isEmpty: Bool) -> some View {
         NavigationLink { SourceManagementView() } label: {
             HStack(spacing: 12) {
                 Image(systemName: "safari")
-                    .font(.system(size: 24, weight: .light))
+                    .font(.system(size: 22, weight: .regular))
                     .foregroundStyle(ReadingTheme.ink)
-                    .frame(width: 46, height: 46)
-                    .background(ReadingTheme.prismSky.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
-                    }
+                    .frame(width: 44, height: 44)
+                    .background(ReadingTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("从喜欢的书源开始")
                         .font(.headline)
                         .foregroundStyle(ReadingTheme.ink)
@@ -102,38 +89,30 @@ struct ExploreView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(ReadingTheme.ink.opacity(0.7))
-                    .frame(width: 28, height: 28)
-                    .background(ReadingTheme.accentSoft.opacity(0.85), in: Circle())
+                    .foregroundStyle(ReadingTheme.secondaryInk.opacity(0.75))
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, sources.isEmpty ? 20 : 22)
+            .padding(.horizontal, 16)
+            .padding(.vertical, isEmpty ? 18 : 20)
             .background(alignment: .trailing) {
                 Image("ExploreBookStack")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 112, height: 86)
-                    .opacity(colorScheme == .dark ? 0.28 : 0.65)
+                    .frame(width: 100, height: 76)
+                    .opacity(colorScheme == .dark ? 0.22 : 0.45)
                     .padding(.trailing, 10)
                     .accessibilityHidden(true)
             }
-            .readingFrostedGlass(cornerRadius: 22, prismRim: true, layered: true)
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .readingFrostedGlass(cornerRadius: 16)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityHint("添加与管理书源")
         .accessibilityIdentifier("explore.manageSources")
     }
 
-    private var sectionHeading: some View {
+    private func sectionHeading(count: Int) -> some View {
         HStack(spacing: 10) {
-            if !sources.isEmpty {
-                Capsule()
-                    .fill(ReadingTheme.prismVerticalGradient)
-                    .frame(width: 4, height: 18)
-                    .accessibilityHidden(true)
-            }
             Text("分类与榜单")
                 .font(.title3.bold())
                 .foregroundStyle(ReadingTheme.ink)
@@ -141,9 +120,9 @@ struct ExploreView: View {
             Spacer(minLength: 8)
             NavigationLink { SourceManagementView() } label: {
                 HStack(spacing: 5) {
-                    Text("\(sources.count)个书源")
+                    Text("\(count)个书源")
                         .font(.footnote)
-                    if !sources.isEmpty {
+                    if count > 0 {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .medium))
                     }
@@ -155,26 +134,17 @@ struct ExploreView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("explore.sourceCount")
         }
-        .padding(.horizontal, sources.isEmpty ? 0 : 3)
+        .padding(.horizontal, count == 0 ? 0 : 3)
     }
 
     private var emptyState: some View {
         VStack(spacing: 0) {
-            ZStack {
-                if colorScheme == .light {
-                    Ellipse()
-                        .fill(ReadingTheme.prismGradient.opacity(0.16))
-                        .frame(width: 142, height: 32)
-                        .blur(radius: 18)
-                        .offset(y: 34)
-                }
-                Image("ExploreEmptyBook")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 168, height: 112)
-                    .opacity(colorScheme == .dark ? 0.86 : 1)
-            }
-            .accessibilityHidden(true)
+            Image("ExploreEmptyBook")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 168, height: 112)
+                .opacity(colorScheme == .dark ? 0.86 : 1)
+                .accessibilityHidden(true)
             Text("暂无发现书源")
                 .font(.title3.bold())
                 .foregroundStyle(ReadingTheme.ink)
@@ -194,10 +164,6 @@ struct ExploreView: View {
                 .foregroundStyle(ReadingTheme.onAccent)
                 .frame(width: 172, height: 44)
                 .background(ReadingTheme.accentFill, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(ReadingTheme.prismSubtleBorderGradient, lineWidth: 0.75)
-                }
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 10, x: 0, y: 4)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -215,19 +181,10 @@ private struct ExploreSourceRow: View {
     @ScaledMetric(relativeTo: .body) private var nameSize: CGFloat = 16
 
     var body: some View {
-        let tint = ReadingTheme.prismTint(for: position)
-        HStack(spacing: 15) {
+        HStack(spacing: 14) {
             ExploreSourceIcon(source: source, position: position)
-                .frame(width: 24, height: 24)
-                .frame(width: 44, height: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(tint.opacity(0.14))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(tint.opacity(0.24), lineWidth: 0.65)
-                }
+                .frame(width: 40, height: 40)
+                .background(ReadingTheme.accentSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.bookSourceName)
@@ -248,8 +205,8 @@ private struct ExploreSourceRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .readingFrostedGlass(cornerRadius: 18)
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .readingFrostedGlass(cornerRadius: 14)
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -258,66 +215,20 @@ private struct ExploreSourceIcon: View {
     let position: Int
 
     var body: some View {
-        Group {
-            if source.bookSourceType == 1 {
-                Image(systemName: "headphones")
-            } else {
-                switch position % 7 {
-                case 0: Image(systemName: "cloud")
-                case 1, 4: ExploreGem().stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
-                case 3: Image(systemName: UIImage(systemName: "party.popper") == nil ? "sparkles" : "party.popper")
-                case 6: ExploreStackIcon().stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
-                default: Image(systemName: "book")
-                }
-            }
-        }
-        .font(.system(size: 25, weight: .light))
-        .foregroundStyle(ReadingTheme.ink)
+        Image(systemName: iconName)
+            .font(.system(size: 18, weight: .regular))
+            .foregroundStyle(ReadingTheme.ink)
     }
-}
 
-private struct ExploreGem: Shape {
-    func path(in rect: CGRect) -> Path {
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+    private var iconName: String {
+        if source.bookSourceType == 1 { return "headphones" }
+        switch position % 5 {
+        case 0: return "book"
+        case 1: return "safari"
+        case 2: return "sparkles"
+        case 3: return "cloud"
+        default: return "square.stack"
         }
-        var path = Path()
-        path.move(to: point(0.04, 0.32))
-        [point(0.23, 0.08), point(0.77, 0.08), point(0.96, 0.32), point(0.5, 0.94)].forEach { path.addLine(to: $0) }
-        path.closeSubpath()
-        path.move(to: point(0.04, 0.32)); path.addLine(to: point(0.96, 0.32))
-        path.move(to: point(0.37, 0.08)); path.addLine(to: point(0.29, 0.32)); path.addLine(to: point(0.5, 0.94))
-        path.move(to: point(0.63, 0.08)); path.addLine(to: point(0.71, 0.32)); path.addLine(to: point(0.5, 0.94))
-        return path
-    }
-}
-
-private struct ExploreStackIcon: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        for row in 0..<3 {
-            let y = rect.minY + rect.height * (0.12 + CGFloat(row) * 0.25)
-            let spine = CGRect(x: rect.minX + rect.width * 0.1, y: y,
-                               width: rect.width * 0.78, height: rect.height * 0.23)
-            path.addRoundedRect(in: spine, cornerSize: CGSize(width: rect.width * 0.1, height: rect.height * 0.1))
-            path.move(to: CGPoint(x: spine.maxX - rect.width * 0.14, y: spine.minY))
-            path.addQuadCurve(to: CGPoint(x: spine.maxX - rect.width * 0.14, y: spine.maxY),
-                              control: CGPoint(x: spine.maxX, y: spine.midY))
-        }
-        return path
-    }
-}
-
-private struct ExploreHeaderWave: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.width * 0.23, y: rect.height))
-        path.addCurve(to: CGPoint(x: rect.width, y: rect.height * 0.65),
-                      control1: CGPoint(x: rect.width * 0.73, y: -rect.height * 0.35),
-                      control2: CGPoint(x: rect.width * 0.72, y: rect.height * 0.17))
-        path.addLine(to: CGPoint(x: rect.width, y: rect.height))
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -334,8 +245,12 @@ private struct ExploreSourceView: View {
         ))
     }
 
+    private var showsKindTabBar: Bool {
+        model.kinds.count > 1 || (model.kinds.count == 1 && model.selectedKind == nil)
+    }
+
     private var showsStickyHeader: Bool {
-        model.kinds.count > 1 || !model.interactiveControls.isEmpty
+        showsKindTabBar || !model.interactiveControls.isEmpty
     }
 
     private var showsAllKindsButton: Bool {
@@ -343,25 +258,26 @@ private struct ExploreSourceView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                content
-                if model.isLoadingMore { ProgressView("继续加载…").padding(.vertical, 12) }
-                if let error = model.paginationError {
-                    VStack(spacing: 8) {
-                        Text(error).font(.caption).foregroundStyle(.secondary)
-                        Button("重试加载下一页") { model.retryNextPage() }
-                    }
-                    .padding(.vertical, 12)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        VStack(spacing: 0) {
             if showsStickyHeader {
                 stickyHeader
             }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    content
+                    if model.isLoadingMore { ProgressView("继续加载…").padding(.vertical, 12) }
+                    if let error = model.paginationError {
+                        VStack(spacing: 8) {
+                            Text(error).font(.caption).foregroundStyle(.secondary)
+                            Button("重试加载下一页") { model.retryNextPage() }
+                        }
+                        .padding(.vertical, 12)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+            .refreshable { await model.reload() }
         }
         .background(ReadingTheme.canvas)
         .navigationTitle(model.source.bookSourceName)
@@ -391,18 +307,17 @@ private struct ExploreSourceView: View {
             ExploreFiltersSheet(model: model)
         }
         .task { await model.load() }
-        .refreshable { await model.reload() }
         .onReceive(NotificationCenter.default.publisher(for: AppJavaScriptUIBridge.exploreRefreshNotification)) { notification in
             let sourceID = notification.object as? String ?? ""
             if sourceID.isEmpty || sourceID == model.source.bookSourceUrl {
-                Task { await model.reload() }
+                Task { await model.reloadFromJavaScriptRefresh() }
             }
         }
     }
 
     private var stickyHeader: some View {
         VStack(spacing: 0) {
-            if model.kinds.count > 1 {
+            if showsKindTabBar {
                 kindTabBar
             }
             if !model.interactiveControls.isEmpty {
@@ -544,7 +459,7 @@ private struct ExploreSourceView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, model.kinds.count > 1 ? 6 : 8)
+            .padding(.top, showsKindTabBar ? 6 : 8)
             .padding(.bottom, 8)
         }
     }
@@ -596,6 +511,7 @@ private struct ExploreSourceView: View {
             let options = control.nonEmptyChars
             if !options.isEmpty {
                 let current = model.value(for: control)
+                let parts = model.compactChipParts(for: control)
                 Menu {
                     Section(model.label(for: control)) {
                         ForEach(options, id: \.self) { option in
@@ -612,8 +528,15 @@ private struct ExploreSourceView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(model.compactChipTitle(for: control))
-                            .font(.caption.weight(isModified ? .semibold : .medium))
+                        if let prefix = parts.label {
+                            Text(prefix)
+                                .font(.caption.weight(.regular))
+                                .foregroundStyle(ReadingTheme.secondaryInk)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        Text(parts.value)
+                            .font(.caption.weight(isModified || parts.label != nil ? .semibold : .medium))
+                            .foregroundStyle(isModified || parts.label != nil ? ReadingTheme.ink : ReadingTheme.secondaryInk)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: 148, alignment: .leading)
@@ -621,7 +544,6 @@ private struct ExploreSourceView: View {
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(isModified ? ReadingTheme.ink.opacity(0.8) : ReadingTheme.secondaryInk)
                     }
-                    .foregroundStyle(isModified ? ReadingTheme.ink : ReadingTheme.secondaryInk)
                     .padding(.horizontal, 11)
                     .frame(height: 30)
                     .background(
@@ -730,9 +652,9 @@ private struct ExploreSourceView: View {
                 .padding(.vertical, 80)
         case .empty:
             ReadingUnavailableView(
-                "暂无小说",
+                "暂无内容",
                 systemImage: "books.vertical",
-                description: Text("当前书源或分类暂时没有内容，可以下拉刷新。")
+                description: Text(model.emptyNotice ?? "当前书源或分类暂时没有内容，可以切换筛选条件或下拉刷新。")
             )
             .padding(.vertical, 40)
         case .failed where model.books.isEmpty:
@@ -1098,7 +1020,7 @@ private struct ExploreFiltersSheet: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            Text(current)
+                            Text(ExploreSourceViewModel.compactDisplayText(current))
                                 .font(.subheadline.weight(isModified ? .medium : .regular))
                                 .foregroundStyle(isModified ? ReadingTheme.ink : ReadingTheme.secondaryInk)
                                 .lineLimit(1)

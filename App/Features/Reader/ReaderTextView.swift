@@ -136,6 +136,7 @@ struct ReaderTextView: UIViewRepresentable {
     var imageBook: Book? = nil
     var imageChapter: BookChapter? = nil
     var onCopyText: ((String) -> Void)? = nil
+    var onAddReplaceRule: ((String, Bool) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -1261,10 +1262,13 @@ struct ReaderTextView: UIViewRepresentable {
                 stack.isLayoutMarginsRelativeArrangement = true
                 stack.translatesAutoresizingMaskIntoConstraints = false
 
-                let copyBtn = makeSelectionActionButton(title: "复制", action: #selector(copySelectedTextAction))
-                let paraBtn = makeSelectionActionButton(title: "复制本段", action: #selector(copyParagraphTextAction))
-                let cancelBtn = makeSelectionActionButton(title: "取消", action: #selector(cancelSelectionAction))
+                let copyBtn = makeSelectionActionButton(title: "复制", action: #selector(copySelectedTextAction), id: "reader.selection.copy")
+                let purifyBtn = makeSelectionActionButton(title: "净化", action: #selector(purifySelectedTextAction), id: "reader.selection.purify")
+                let paraBtn = makeSelectionActionButton(title: "复制本段", action: #selector(copyParagraphTextAction), id: "reader.selection.copyParagraph")
+                let cancelBtn = makeSelectionActionButton(title: "取消", action: #selector(cancelSelectionAction), id: "reader.selection.cancel")
                 stack.addArrangedSubview(copyBtn)
+                stack.addArrangedSubview(makeSelectionDivider())
+                stack.addArrangedSubview(purifyBtn)
                 stack.addArrangedSubview(makeSelectionDivider())
                 stack.addArrangedSubview(paraBtn)
                 stack.addArrangedSubview(makeSelectionDivider())
@@ -1292,7 +1296,8 @@ struct ReaderTextView: UIViewRepresentable {
                 : UIColor(white: 0.14, alpha: 0.94)
 
             let barSize = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-            let barWidth = max(barSize.width, 196)
+            let maxAllowedWidth = max(view.bounds.width - 24, 220)
+            let barWidth = min(max(barSize.width, 220), maxAllowedWidth)
             let barHeight = max(barSize.height, 40)
 
             let selectionRect: CGRect
@@ -1336,12 +1341,13 @@ struct ReaderTextView: UIViewRepresentable {
             view.bringSubviewToFront(bar)
         }
 
-        private func makeSelectionActionButton(title: String, action: Selector) -> UIButton {
+        private func makeSelectionActionButton(title: String, action: Selector, id: String? = nil) -> UIButton {
             let button = UIButton(type: .system)
             button.setTitle(title, for: .normal)
             button.setTitleColor(.white, for: .normal)
             button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
             button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+            button.accessibilityIdentifier = id
             button.addTarget(self, action: action, for: .touchUpInside)
             return button
         }
@@ -1371,6 +1377,24 @@ struct ReaderTextView: UIViewRepresentable {
                 parent.onCopyText?(cleaned)
             }
             exitSelectionMode(in: view)
+        }
+
+        @objc private func purifySelectedTextAction() {
+            guard let view = textView else { return }
+            let range = view.selectedRange
+            guard range.length > 0, NSMaxRange(range) <= view.textStorage.length else {
+                exitSelectionMode(in: view)
+                return
+            }
+            let raw = (view.textStorage.string as NSString).substring(with: range)
+            let cleaned = ReaderLayoutTextView.cleanCopiedText(raw)
+            let isTitle = range.location >= currentSectionStart
+                && NSMaxRange(range) <= renderedPrefixLength
+                && renderedPrefixLength > currentSectionStart
+            exitSelectionMode(in: view)
+            if !cleaned.isEmpty {
+                parent.onAddReplaceRule?(cleaned, isTitle)
+            }
         }
 
         @objc private func copyParagraphTextAction() {

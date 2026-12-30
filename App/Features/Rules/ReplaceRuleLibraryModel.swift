@@ -88,6 +88,59 @@ final class ReplaceRuleLibraryModel: ObservableObject {
         return rule
     }
 
+    static func suggestedQuickRuleName(for pattern: String) -> String {
+        let firstLine = pattern
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !firstLine.isEmpty else { return "快捷净化" }
+        let limit = 16
+        let preview = firstLine.count > limit ? String(firstLine.prefix(limit)) + "…" : firstLine
+        return "净化：\(preview)"
+    }
+
+    func makeQuickRule(
+        pattern: String,
+        replacement: String = "",
+        name: String? = nil,
+        scope: String? = nil,
+        scopeTitle: Bool = false,
+        scopeContent: Bool = true,
+        isRegex: Bool = false
+    ) -> ReplaceRule {
+        var rule = newRule()
+        let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        rule.name = trimmedName.isEmpty ? Self.suggestedQuickRuleName(for: pattern) : trimmedName
+        rule.pattern = pattern
+        rule.replacement = replacement
+        rule.scope = scope?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? scope : nil
+        rule.scopeTitle = scopeTitle
+        rule.scopeContent = scopeContent
+        rule.isRegex = isRegex
+        rule.isEnabled = true
+        return rule
+    }
+
+    func saveQuickRule(_ rule: ReplaceRule) async -> Bool {
+        do { try ReplaceRuleValidator.validate(rule) }
+        catch { notice = .init(kind: .error, title: "规则无效", detail: error.localizedDescription); return false }
+        if let existingIndex = rules.firstIndex(where: { existing in
+            existing.pattern == rule.pattern
+                && existing.replacement == rule.replacement
+                && existing.isRegex == rule.isRegex
+                && existing.scope == rule.scope
+                && existing.excludeScope == rule.excludeScope
+                && existing.scopeTitle == rule.scopeTitle
+                && existing.scopeContent == rule.scopeContent
+        }) {
+            if rules[existingIndex].isEnabled { return true }
+            var updated = rules
+            updated[existingIndex].isEnabled = true
+            return await persist(updated)
+        }
+        return await persist(importer.merge([rule], into: rules))
+    }
+
     func save(_ rule: ReplaceRule) async -> Bool {
         do { try ReplaceRuleValidator.validate(rule) }
         catch { notice = .init(kind: .error, title: "规则无效", detail: error.localizedDescription); return false }

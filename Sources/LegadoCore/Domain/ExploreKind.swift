@@ -46,8 +46,9 @@ public struct ExploreKind: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var nonEmptyChars: [String] {
-        (chars ?? []).compactMap { value in
-            guard let value, !value.isEmpty else { return nil }
+        var seen = Set<String>()
+        return (chars ?? []).compactMap { value in
+            guard let value, !value.isEmpty, seen.insert(value).inserted else { return nil }
             return value
         }
     }
@@ -79,6 +80,29 @@ public struct ExploreKind: Codable, Hashable, Identifiable, Sendable {
     public var isBrowserAction: Bool {
         guard isPureJavaScriptURL, let raw = navigableURL else { return false }
         return raw.contains("startBrowser") || raw.contains("openUrl")
+    }
+
+    /// Account/bookshelf/login utility entries embedded in explore lists
+    /// (e.g. "个人中心", "登录...", `/get_book_shelf`). These remain manually
+    /// tappable in the category bar, but should not steal initial focus or stay
+    /// pinned across filter changes when real discovery categories exist.
+    public var isUtilityAction: Bool {
+        if isBrowserAction { return true }
+        let normalizedTitle = displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let utilityTitleTokens = [
+            "个人中心", "我的书架", "登录", "注册", "用户后台",
+            "更新书源", "使用教程", "打赏", "历史阅读", "签到"
+        ]
+        if utilityTitleTokens.contains(where: { normalizedTitle.contains($0) }) {
+            return true
+        }
+        if let rawURL = navigableURL?.lowercased() {
+            let utilityURLTokens = ["/get_book_shelf", "/bookshelf", "/fqhistory", "/login"]
+            if utilityURLTokens.contains(where: { rawURL.contains($0) }) {
+                return true
+            }
+        }
+        return false
     }
 
     enum CodingKeys: String, CodingKey {

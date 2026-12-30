@@ -108,7 +108,7 @@ struct ReadingHistoryView: View {
         if let book = books.books.first(where: { $0.name == record.bookName }) {
             BookshelfReadView(
                 book: book,
-                source: sources.sources.first(where: { $0.bookSourceUrl == book.origin }),
+                source: sources.source(for: book.origin),
                 coordinator: books.updateCoordinator
             )
         } else {
@@ -139,11 +139,15 @@ struct ReadingHistoryView: View {
         return result.isEmpty ? "0秒" : result
     }
 
-    private func date(_ milliseconds: Int64) -> String {
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        guard milliseconds > 0 else { return "" }
         formatter.locale = .current
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date(timeIntervalSince1970: Double(milliseconds) / 1_000))
+        return formatter
+    }()
+
+    private func date(_ milliseconds: Int64) -> String {
+        guard milliseconds > 0 else { return "" }
+        return Self.dateFormatter.string(from: Date(timeIntervalSince1970: Double(milliseconds) / 1_000))
     }
 }

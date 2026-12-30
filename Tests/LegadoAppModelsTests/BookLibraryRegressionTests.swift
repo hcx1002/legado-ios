@@ -345,6 +345,26 @@ struct BookLibraryRegressionTests {
         #expect(!model.isCheckingUpdates)
     }
 
+    @Test func pullToRefreshCompletesEvenWhenRefreshableTaskIsCancelled() async {
+        let (book, chapters) = fixture()
+        let loader = DelayedChapterLoader(chapters: chapters)
+        let model = BookLibraryModel(repository: InMemoryBookRepository(books: [book]),
+                                     updateCoordinator: .init(repository: InMemoryBookChapterRepository(), loader: loader),
+                                     chapterRepository: InMemoryBookChapterRepository())
+        await model.load()
+        let refreshableTask = Task { await model.refreshShelf(sources: [source]) }
+        await loader.waitForRequest()
+        // Simulate SwiftUI cancelling ScrollView.refreshable on drag release or re-render.
+        refreshableTask.cancel()
+        await loader.finish()
+        await refreshableTask.value
+
+        #expect(model.books.first?.totalChapterNum == chapters.count)
+        #expect(model.updateMessage?.hasPrefix("更新已取消") == false)
+        #expect(model.updateMessage == "更新完成，共发现 1 个新章节。")
+        #expect(!model.isCheckingUpdates)
+    }
+
     @Test func groupSortingSupportsEveryAndroidModeAndGlobalFallback() async {
         var first = Book(bookUrl: "a", name: "乙", author: "张三")
         first.durChapterTime = 3; first.latestChapterTime = 1; first.order = 2

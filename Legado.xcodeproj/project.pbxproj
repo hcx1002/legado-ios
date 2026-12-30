@@ -121,6 +121,7 @@
 		CC1500000000000000000001 /* Compatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1500000000000000000002 /* Compatibility.swift */; };
 		DA1000000000000000000001 /* Tests/LegadoReaderUITests/DarkModeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000001 /* Tests/LegadoReaderUITests/DarkModeUITests.swift */; };
 		DA1000000000000000000002 /* Tests/LegadoReaderTests/AppearanceContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000002 /* Tests/LegadoReaderTests/AppearanceContrastTests.swift */; };
+		DA1000000000000000000003 /* Tests/LegadoReaderTests/ReaderVolumeKeyMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000003 /* Tests/LegadoReaderTests/ReaderVolumeKeyMonitorTests.swift */; };
 		E71000000000000000000001 /* ExploreSourceViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E72000000000000000000001 /* ExploreSourceViewModel.swift */; };
 		EB1000000000000000000001 /* Sources/LegadoCore/LocalBook/EPUBBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB2000000000000000000001 /* Sources/LegadoCore/LocalBook/EPUBBook.swift */; };
 		EB1000000000000000000002 /* App/Resources/ZIPFoundation-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = EB2000000000000000000002 /* App/Resources/ZIPFoundation-LICENSE.txt */; };
@@ -292,6 +293,7 @@
 		D20000000000000000000001 /* Legado.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Legado.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA2000000000000000000001 /* Tests/LegadoReaderUITests/DarkModeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderUITests/DarkModeUITests.swift; sourceTree = SOURCE_ROOT; };
 		DA2000000000000000000002 /* Tests/LegadoReaderTests/AppearanceContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderTests/AppearanceContrastTests.swift; sourceTree = SOURCE_ROOT; };
+		DA2000000000000000000003 /* Tests/LegadoReaderTests/ReaderVolumeKeyMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LegadoReaderTests/ReaderVolumeKeyMonitorTests.swift; sourceTree = SOURCE_ROOT; };
 		E20000000000000000000001 /* ApplicationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationSettings.swift; sourceTree = "<group>"; };
 		E20000000000000000000002 /* HostsHTTPTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostsHTTPTransport.swift; sourceTree = "<group>"; };
 		E20000000000000000000003 /* DiagnosticLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLog.swift; sourceTree = "<group>"; };
@@ -716,6 +718,7 @@
 				ED2000000000000000000003 /* Tests/LegadoReaderTests/EPUBReaderIntegrationTests.swift */,
 				DA2000000000000000000001 /* Tests/LegadoReaderUITests/DarkModeUITests.swift */,
 				DA2000000000000000000002 /* Tests/LegadoReaderTests/AppearanceContrastTests.swift */,
+				DA2000000000000000000003 /* Tests/LegadoReaderTests/ReaderVolumeKeyMonitorTests.swift */,
 				A30000000000000000000001 /* App */,
 				C30000000000000000000001 /* Sources/LegadoCore */,
 				A20000000000000000000024 /* txtTocRule.json */,
@@ -892,6 +895,7 @@
 				BC1000000000000000000001 /* Tests/LegadoReaderTests/WebReaderBridgeTests.swift in Sources */,
 				ED1000000000000000000003 /* Tests/LegadoReaderTests/EPUBReaderIntegrationTests.swift in Sources */,
 				DA1000000000000000000002 /* Tests/LegadoReaderTests/AppearanceContrastTests.swift in Sources */,
+				DA1000000000000000000003 /* Tests/LegadoReaderTests/ReaderVolumeKeyMonitorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

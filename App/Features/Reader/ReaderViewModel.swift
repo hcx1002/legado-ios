@@ -46,6 +46,7 @@ struct ReaderScrollChapter: Identifiable, Equatable {
     let content: String
     var error: String? = nil
     var hasComments = false
+    var effectiveReplaceRuleIDs: [Int64] = []
 }
 
 struct ReaderChapterCommentsTarget: Identifiable {
@@ -253,7 +254,8 @@ final class ReaderViewModel: ObservableObject {
             guard scrollChapters.contains(where: { $0.id == edge }) else { return }
             let chapter = ReaderScrollChapter(
                 id: index, title: value.title, content: value.content, error: value.error,
-                hasComments: commentsTarget(at: index) != nil
+                hasComments: commentsTarget(at: index) != nil,
+                effectiveReplaceRuleIDs: value.effectiveRuleIDs
             )
             if !scrollChapters.contains(where: { $0.id == index }) {
                 scrollChapters.append(chapter)
@@ -271,7 +273,8 @@ final class ReaderViewModel: ObservableObject {
         guard revision == scrollRevision, !Task.isCancelled,
               let slot = scrollChapters.firstIndex(where: { $0.id == index }) else { return }
         scrollChapters[slot] = .init(id: index, title: value.title, content: value.content, error: value.error,
-                                     hasComments: commentsTarget(at: index) != nil)
+                                     hasComments: commentsTarget(at: index) != nil,
+                                     effectiveReplaceRuleIDs: value.effectiveRuleIDs)
         if currentIndex == index { setContinuousChapter(scrollChapters[slot]) }
     }
 
@@ -292,6 +295,7 @@ final class ReaderViewModel: ObservableObject {
         currentIndex = chapter.id
         title = chapter.title
         content = chapter.content
+        effectiveReplaceRuleIDs = chapter.effectiveReplaceRuleIDs
         diagnostics = []
         hasLoadedCurrentChapter = true
         if chapter.error == nil { schedulePreload() }
@@ -299,7 +303,8 @@ final class ReaderViewModel: ObservableObject {
 
     private func scrollChapterForCurrentContent() -> ReaderScrollChapter {
         .init(id: currentIndex, title: title, content: content,
-              error: currentChapterError, hasComments: commentsTarget(at: currentIndex) != nil)
+              error: currentChapterError, hasComments: commentsTarget(at: currentIndex) != nil,
+              effectiveReplaceRuleIDs: effectiveReplaceRuleIDs)
     }
 
     private func clearContinuousReading(keepingWindow: Bool = false) {
@@ -444,10 +449,12 @@ final class ReaderViewModel: ObservableObject {
         rememberPrepared(processed, chapter: chapter, stamp: stamp)
     }
 
-    func replaceReadingRules(_ rules: [ReplaceRule], at position: Int) {
-        guard usesReplaceRules, readingRules != rules else { return }
+    @discardableResult
+    func replaceReadingRules(_ rules: [ReplaceRule], at position: Int) -> Bool {
+        guard usesReplaceRules, readingRules != rules else { return false }
         updateReadingRules(rules)
         invalidateProcessedContent(position: position)
+        return true
     }
 
     private func updateReadingRules(_ rules: [ReplaceRule]) {
@@ -605,10 +612,10 @@ final class ReaderViewModel: ObservableObject {
         let needsPrevious = previousIndex != nil && !isPreviousWindowReady
         let needsNext = nextIndex != nil && !isContinuationWindowReady
 
-        async let previousValue: (title: String, content: String, error: String?)? = needsPrevious
+        async let previousValue: (title: String, content: String, error: String?, effectiveRuleIDs: [Int64])? = needsPrevious
             ? loadAdjacentChapter(chapters[previousIndex!], rules: rules)
             : nil
-        async let nextValue: (title: String, content: String, error: String?)? = needsNext
+        async let nextValue: (title: String, content: String, error: String?, effectiveRuleIDs: [Int64])? = needsNext
             ? loadAdjacentChapter(chapters[nextIndex!], rules: rules)
             : nil
         let resolvedNext = await nextValue
@@ -631,9 +638,9 @@ final class ReaderViewModel: ObservableObject {
         _ chapter: BookChapter,
         rules: [ReplaceRule],
         forceRefresh: Bool = false
-    ) async -> (title: String, content: String, error: String?) {
+    ) async -> (title: String, content: String, error: String?, effectiveRuleIDs: [Int64]) {
         if !forceRefresh, rules == readingRules, let prepared = preparedContent(for: chapter) {
-            return (prepared.body.title, prepared.body.content, nil)
+            return (prepared.body.title, prepared.body.content, nil, prepared.body.effectiveRuleIDs)
         }
         let report: ChapterContentReport
         var stamp: ChapterContentStamp?
@@ -655,7 +662,7 @@ final class ReaderViewModel: ObservableObject {
                     try localService.loadContent(book: book, chapter: chapter)
                 }.value
             } catch {
-                return (chapter.title, "", error.localizedDescription)
+                return (chapter.title, "", error.localizedDescription, [])
             }
         }
         let processed = await Self.process(report, book: book, chapter: chapter, rules: usesReplaceRules ? rules : [], chineseConvertMode: chineseConvertMode)
@@ -665,7 +672,7 @@ final class ReaderViewModel: ObservableObject {
         if let stamp, error == nil, report.diagnostics.isEmpty, rules == readingRules {
             rememberPrepared(processed, chapter: chapter, stamp: stamp)
         }
-        return (processed.title, processed.content, error)
+        return (processed.title, processed.content, error, processed.effectiveRuleIDs)
     }
 
     func saveEditedContent(_ value: String) async throws {
@@ -702,6 +709,16 @@ final class ReaderViewModel: ObservableObject {
     func toggleReplaceRules(position: Int? = nil) -> Book {
         var config = book.readConfig ?? BookReadConfig()
         config.useReplaceRule = !usesReplaceRules
+        book.readConfig = config
+        invalidateProcessedContent(position: position)
+        return book
+    }
+
+    @discardableResult
+    func enableReplaceRules(position: Int? = nil) -> Book {
+        guard !usesReplaceRules else { return book }
+        var config = book.readConfig ?? BookReadConfig()
+        config.useReplaceRule = true
         book.readConfig = config
         invalidateProcessedContent(position: position)
         return book

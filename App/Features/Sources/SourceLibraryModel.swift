@@ -42,12 +42,29 @@ final class SourceLibraryModel: ObservableObject {
                 sources.map { ($0.bookSourceUrl, $0) },
                 uniquingKeysWith: { _, latest in latest }
             )
+            cachedGroups = Array(Set(sources.flatMap(\.groups)))
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            cachedEnabledCount = sources.reduce(into: 0) { count, source in
+                if source.enabled { count += 1 }
+            }
+            cachedExploreSources = sources
+                .filter { $0.enabled && $0.enabledExplore && !($0.exploreUrl?.isEmpty ?? true) }
+                .sorted {
+                    if $0.customOrder != $1.customOrder { return $0.customOrder < $1.customOrder }
+                    return $0.bookSourceName.localizedStandardCompare($1.bookSourceName) == .orderedAscending
+                }
         }
     }
     private var sourcesByURL: [String: BookSource] = [:]
+    private var cachedGroups: [String] = []
+    private var cachedEnabledCount: Int = 0
+    private var cachedExploreSources: [BookSource] = []
     @Published private(set) var isWorking = false
     @Published var notice: Notice?
     @Published var pendingImport: PendingImport?
+
+    var enabledCount: Int { cachedEnabledCount }
+    var exploreSources: [BookSource] { cachedExploreSources }
 
     func source(for url: String) -> BookSource? {
         sourcesByURL[url]
@@ -96,9 +113,7 @@ final class SourceLibraryModel: ObservableObject {
     private var saveGeneration = 0
     private var persistedSources: [BookSource] = []
 
-    var groups: [String] {
-        Array(Set(sources.flatMap(\.groups))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
+    var groups: [String] { cachedGroups }
 
     init(repository: any BookSourceRepository, importTransport: any HTTPTransport = URLSessionHTTPTransport.shared) {
         self.repository = repository
